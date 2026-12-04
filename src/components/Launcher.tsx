@@ -303,13 +303,22 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 function InstallCard({ mobile }: { mobile: boolean }) {
   const [hidden, setHidden] = useState(() => localStorage.getItem('nest:hideInstall') === '1')
+  const [steps, setSteps] = useState(false)
   if (isStandalone || isDesktopApp || hidden) return null
   const installPwa = async () => {
     if (deferred && !isIOS) {
       await deferred.prompt()
       deferred = null
-    } else toast('On iPhone open NEST in Safari, tap Share, then “Add to Home Screen”.', 'info')
+    } else setSteps(true)
   }
+  // iPhone can't install a web app from a button: Safari's Share menu is the only way
+  const howTo = steps && (
+    <ol className="list-decimal pl-g-lg text-body-md text-on-surface flex flex-col gap-g-xs">
+      <li>Open this page in <b>Safari</b>.</li>
+      <li>Tap <b>Share</b> <Icon name="ios_share" size={16} className="align-[-3px]" /> at the bottom.</li>
+      <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+    </ol>
+  )
   const desktop = async () => {
     if (deferred && !mobile) {
       await deferred.prompt()
@@ -344,6 +353,7 @@ function InstallCard({ mobile }: { mobile: boolean }) {
             Desktop App
           </Button>
         </div>
+        {howTo}
       </section>
     )
   return (
@@ -361,6 +371,7 @@ function InstallCard({ mobile }: { mobile: boolean }) {
         </Button>
         {hide}
       </div>
+      {howTo && <div className="w-full">{howTo}</div>}
     </section>
   )
 }
