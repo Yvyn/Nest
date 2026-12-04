@@ -1,3 +1,4 @@
+import type { NestVersion } from './platform'
 import { useSyncExternalStore } from 'react'
 import type { Folder, NestApp, NestState, Tab } from './types'
 
@@ -25,6 +26,8 @@ export interface Live {
   reload: Record<string, number>
   suspended: Record<string, boolean>
   toast?: { text: string; tone: 'ok' | 'error' | 'info'; at: number }
+  /** desktop app: NEST's own version and whether a newer one is published */
+  self?: { current?: NestVersion | null; latest?: NestVersion; available: boolean; checking?: boolean; installing?: boolean }
 }
 
 let state = load()

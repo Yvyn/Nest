@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { checkAllUpdates, refreshPending, syncedApps } from './lib/actions'
 import { registerServiceWorker } from './lib/platform'
 import { getState, openWebTab } from './lib/store'
+import { checkSelfUpdate } from './lib/selfUpdate'
 import { Desktop } from './components/Desktop'
 import { Mobile } from './components/Mobile'
 import { Icon, Toast } from './components/ui'
+import { UpdateDialog } from './components/UpdateDialog'
 
 function useIsMobile() {
   const q = '(max-width: 767px)'
@@ -27,6 +29,10 @@ export function App() {
     registerServiceWorker().then((ok) => setReady(ok ? 'ok' : 'no-sw'))
     // desktop: links an app opens "in a new tab" arrive here
     window.nestDesktop?.onOpenTab?.(openWebTab)
+    // desktop app: offer a newer NEST (installed only when the user clicks Update)
+    checkSelfUpdate()
+    const t = setInterval(() => checkSelfUpdate(), 6 * 3600_000)
+    return () => clearInterval(t)
   }, [])
 
   useEffect(() => {
@@ -57,6 +63,7 @@ export function App() {
       )}
       {mobile ? <Mobile query={query} setQuery={setQuery} /> : <Desktop query={query} setQuery={setQuery} />}
       <Toast />
+      <UpdateDialog />
     </div>
   )
 }

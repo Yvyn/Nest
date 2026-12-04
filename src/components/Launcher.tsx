@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { pullAll, pushAll, syncedApps } from '../lib/actions'
 import { isDesktopApp, isIOS, isStandalone } from '../lib/platform'
-import { dropOn, folderOf, getState, moveApp, openTab, renameFolder, toast, useLive, useNest } from '../lib/store'
+import { dropOn, folderOf, getState, moveApp, openTab, renameFolder, useLive, useNest } from '../lib/store'
 import type { Folder, NestApp } from '../lib/types'
 import { launch } from './AppFrames'
 import { AppGlyph, Button, Icon, Spinner } from './ui'
@@ -301,6 +301,9 @@ window.addEventListener('beforeinstallprompt', (e) => {
   deferred = e as InstallEvent
 })
 
+/** Desktop app builds are published on the repo's GitHub Releases page. */
+const DESKTOP_DOWNLOAD = 'https://github.com/Yvyn/Nest/releases/latest'
+
 function InstallCard({ mobile }: { mobile: boolean }) {
   const [hidden, setHidden] = useState(() => localStorage.getItem('nest:hideInstall') === '1')
   const [steps, setSteps] = useState(false)
@@ -311,20 +314,23 @@ function InstallCard({ mobile }: { mobile: boolean }) {
       deferred = null
     } else setSteps(true)
   }
-  // iPhone can't install a web app from a button: Safari's Share menu is the only way
+  // iPhone can't install a web app from a button: Safari's Share menu is the only way. Android: the browser menu.
   const howTo = steps && (
     <ol className="list-decimal pl-g-lg text-body-md text-on-surface flex flex-col gap-g-xs">
-      <li>Open this page in <b>Safari</b>.</li>
-      <li>Tap <b>Share</b> <Icon name="ios_share" size={16} className="align-[-3px]" /> at the bottom.</li>
-      <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      {isIOS ? (
+        <>
+          <li>Open this page in <b>Safari</b>.</li>
+          <li>Tap <b>Share</b> <Icon name="ios_share" size={16} className="align-[-3px]" /> at the bottom.</li>
+          <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+        </>
+      ) : (
+        <>
+          <li>Open the browser menu <Icon name="more_vert" size={16} className="align-[-3px]" />.</li>
+          <li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>
+        </>
+      )}
     </ol>
   )
-  const desktop = async () => {
-    if (deferred && !mobile) {
-      await deferred.prompt()
-      deferred = null
-    } else toast('Desktop app: on your computer run “npm run desktop” in the NEST folder.', 'info')
-  }
   const hide = (
     <button
       type="button"
@@ -341,18 +347,13 @@ function InstallCard({ mobile }: { mobile: boolean }) {
         <div className="flex items-start justify-between gap-g-sm">
           <div>
             <h2 className="font-headline text-[20px] leading-[26px] font-semibold text-on-surface">Get NEST</h2>
-            <p className="text-body-md text-on-surface-variant mt-g-xs">Install PWA on iPhone or download the Desktop app for localhost &amp; CLI.</p>
+            <p className="text-body-md text-on-surface-variant mt-g-xs">Add NEST to your home screen to use it like an app.</p>
           </div>
           {hide}
         </div>
-        <div className="grid grid-cols-2 gap-g-sm">
-          <Button size="lg" variant="primary" icon="install_mobile" onClick={installPwa}>
-            Install PWA
-          </Button>
-          <Button size="lg" icon="download" onClick={desktop}>
-            Desktop App
-          </Button>
-        </div>
+        <Button size="lg" variant="primary" icon="install_mobile" onClick={installPwa} full>
+          Install PWA
+        </Button>
         {howTo}
       </section>
     )
@@ -360,18 +361,14 @@ function InstallCard({ mobile }: { mobile: boolean }) {
     <section className="rounded-lg border border-outline-variant bg-surface-low p-g-lg flex flex-wrap items-center justify-between gap-g-md">
       <div className="flex flex-col gap-g-xs">
         <h2 className="font-body text-title-sm text-on-surface">Get NEST on your devices</h2>
-        <p className="text-body-sm text-on-surface-variant">Download the Desktop app for localhost &amp; CLI scripts, or install the iPhone PWA.</p>
+        <p className="text-body-sm text-on-surface-variant">Download the Desktop app. On your phone, open this page and add it to the home screen.</p>
       </div>
       <div className="flex items-center gap-g-sm">
-        <Button size="sm" icon="install_mobile" onClick={installPwa}>
-          Install iOS PWA
-        </Button>
-        <Button size="sm" variant="primary" icon="download" onClick={desktop}>
+        <Button size="sm" variant="primary" icon="download" onClick={() => window.open(DESKTOP_DOWNLOAD, '_blank', 'noopener')}>
           Download Desktop App
         </Button>
         {hide}
       </div>
-      {howTo && <div className="w-full">{howTo}</div>}
     </section>
   )
 }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { pullAll, pushAll, syncedApps } from '../lib/actions'
 import { verifyToken } from '../lib/github'
 import { setState, toast, useLive, useNest } from '../lib/store'
+import { checkSelfUpdate, installSelfUpdate, versionLabel } from '../lib/selfUpdate'
 import { Button, Card, Icon, PageTitle, Pill, Spinner, inputCls, timeAgo } from './ui'
 
 export function GlobalSettings({ mobile }: { mobile: boolean }) {
@@ -139,6 +140,32 @@ export function GlobalSettings({ mobile }: { mobile: boolean }) {
           )}
         </p>
       </Card>
+
+      {window.nestDesktop?.checkUpdate && (
+        <Card
+          mobile={mobile}
+          title="NEST App"
+          aside={live.self?.available ? <Pill tone="warn" dot>Update available</Pill> : live.self?.current ? <Pill tone="ok" dot>Up to date</Pill> : null}
+          sub="New versions of NEST are installed only when you click Update. Your apps and their data stay."
+        >
+          <div className="flex flex-wrap items-center justify-between gap-g-md">
+            <span className="font-mono text-mono-xs text-on-surface-variant">
+              Installed: {versionLabel(live.self?.current)}
+              {live.self?.available && <> • Latest: {versionLabel(live.self.latest)}</>}
+            </span>
+            <div className="flex gap-g-sm">
+              <Button size="md" icon="refresh" onClick={() => checkSelfUpdate(true)} disabled={live.self?.checking || live.self?.installing}>
+                {live.self?.checking && <Spinner />} Check for Updates
+              </Button>
+              {live.self?.available && (
+                <Button size="md" variant="primary" icon="system_update" onClick={installSelfUpdate} disabled={live.self.installing}>
+                  {live.self.installing && <Spinner />} Update
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
     </div>
   )
 }

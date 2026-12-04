@@ -6,8 +6,15 @@ declare global {
       openExternal: (url: string) => void
       onFullscreen: (cb: (on: boolean) => void) => void
       onOpenTab?: (cb: (url: string) => void) => void
+      checkUpdate?: () => Promise<{ current?: NestVersion | null; latest?: NestVersion; available: boolean }>
+      installUpdate?: () => Promise<void>
     }
   }
+}
+
+export interface NestVersion {
+  version: string
+  built: string
 }
 
 export const isDesktopApp = typeof window !== 'undefined' && !!window.nestDesktop

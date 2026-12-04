@@ -29,6 +29,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -b && npx vite build --base=/${{ github.event.repository.name }}/
+      # the same NEST for the Mac app, which offers it as an update (installed only on the user's click)
+      - name: Build desktop update
+        run: |
+          npx vite build --outDir dist-desktop
+          mkdir -p dist/desktop
+          (cd dist-desktop && zip -qr ../dist/desktop/nest-desktop.zip .)
+          cp dist-desktop/version.json dist/desktop/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

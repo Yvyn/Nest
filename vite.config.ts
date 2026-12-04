@@ -1,7 +1,26 @@
-import { defineConfig } from 'vite'
+import { execSync } from 'node:child_process'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
+/** Writes version.json into the build: the desktop app compares it with the published one to offer updates. */
+function versionFile(): Plugin {
+  let version = process.env.GITHUB_SHA?.slice(0, 7)
+  if (!version) {
+    try {
+      version = execSync('git rev-parse --short HEAD').toString().trim()
+    } catch {
+      version = 'dev'
+    }
+  }
+  return {
+    name: 'nest-version',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version, built: new Date().toISOString() }) })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), versionFile()],
   server: { port: 5173 },
 })

@@ -2,7 +2,7 @@
   "name": "nest",
   "private": true,
   "version": "0.1.0",
-  "description": "NEST \u2014 personal launcher for your web apps",
+  "description": "NEST — personal launcher for your web apps",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -45,5 +45,8 @@
     "tailwindcss": "^3.4.19",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
+  },
+  "nest": {
+    "updateUrl": "https://yvyn.github.io/Nest/desktop/"
   }
 }

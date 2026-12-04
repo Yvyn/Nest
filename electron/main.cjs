@@ -7,6 +7,11 @@ const path = require('path')
 
 const PORT = 47821
 const DIST = path.join(__dirname, '..', 'dist')
+const { unzipSync } = require('fflate')
+const UPDATE_URL = process.env.NEST_UPDATE_URL || require('../package.json').nest?.updateUrl
+// NEST's web files: the bundled build, or a newer one the user installed from GitHub
+const APP_DIR = () => path.join(app.getPath('userData'), 'app')
+let ROOT = DIST
 const DEV_URL = process.env.NEST_DEV_URL
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -18,9 +23,10 @@ function serve() {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const url = decodeURIComponent((req.url || '/').split('?')[0])
-      let file = path.normalize(path.join(DIST, url))
-      if (!file.startsWith(DIST)) return res.writeHead(403).end()
-      if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html')
+      const root = ROOT
+      let file = path.normalize(path.join(root, url))
+      if (!file.startsWith(root)) return res.writeHead(403).end()
+      if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html')
       res.writeHead(200, {
         'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
         'Cache-Control': 'no-cache',
@@ -32,6 +38,50 @@ function serve() {
     server.listen(PORT, '127.0.0.1', () => resolve())
   })
 }
+
+// ---------- updates of NEST itself: checked automatically, installed only when the user clicks ----------
+function readVersion(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'version.json'), 'utf8'))
+  } catch {
+    return null
+  }
+}
+/** Use the downloaded build if it is newer than the one inside the app (a reinstalled .dmg may be newer). */
+function pickRoot() {
+  const dl = readVersion(APP_DIR())
+  const bundled = readVersion(DIST)
+  ROOT = dl && fs.existsSync(path.join(APP_DIR(), 'index.html')) && (!bundled || dl.built > bundled.built) ? APP_DIR() : DIST
+}
+
+ipcMain.handle('nest:update-check', async () => {
+  const current = readVersion(ROOT)
+  if (!UPDATE_URL) return { current, available: false }
+  const res = await fetch(UPDATE_URL + 'version.json', { cache: 'no-store' })
+  if (!res.ok) throw new Error('Could not check for updates')
+  const latest = await res.json()
+  return { current, latest, available: !current || latest.built > current.built }
+})
+
+ipcMain.handle('nest:update-install', async (e) => {
+  const res = await fetch(UPDATE_URL + 'nest-desktop.zip', { cache: 'no-store' })
+  if (!res.ok) throw new Error('Download failed')
+  const files = unzipSync(new Uint8Array(await res.arrayBuffer()))
+  if (!files['index.html'] || !files['version.json']) throw new Error('The downloaded update is broken')
+  const next = APP_DIR() + '.new'
+  fs.rmSync(next, { recursive: true, force: true })
+  for (const [name, bytes] of Object.entries(files)) {
+    if (name.endsWith('/')) continue
+    const out = path.normalize(path.join(next, name))
+    if (!out.startsWith(next + path.sep)) continue
+    fs.mkdirSync(path.dirname(out), { recursive: true })
+    fs.writeFileSync(out, bytes)
+  }
+  fs.rmSync(APP_DIR(), { recursive: true, force: true })
+  fs.renameSync(next, APP_DIR())
+  ROOT = APP_DIR()
+  e.sender.reloadIgnoringCache()
+})
 
 // window size/position is remembered between launches; first launch fills the screen
 const BOUNDS_FILE = () => path.join(app.getPath('userData'), 'window.json')
@@ -118,6 +168,7 @@ else {
   app.whenReady().then(async () => {
     let url = DEV_URL
     if (!url) {
+      pickRoot()
       await serve()
       url = `http://127.0.0.1:${PORT}/`
     }
