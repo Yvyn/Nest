@@ -1,0 +1,62 @@
+import { useEffect, useState } from 'react'
+import { checkAllUpdates, refreshPending, syncedApps } from './lib/actions'
+import { registerServiceWorker } from './lib/platform'
+import { getState, openWebTab } from './lib/store'
+import { Desktop } from './components/Desktop'
+import { Mobile } from './components/Mobile'
+import { Icon, Toast } from './components/ui'
+
+function useIsMobile() {
+  const q = '(max-width: 767px)'
+  const [m, setM] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(q)
+    const f = () => setM(mq.matches)
+    mq.addEventListener('change', f)
+    return () => mq.removeEventListener('change', f)
+  }, [])
+  return m
+}
+
+export function App() {
+  const mobile = useIsMobile()
+  const [query, setQuery] = useState('')
+  const [ready, setReady] = useState<'wait' | 'ok' | 'no-sw'>('wait')
+
+  useEffect(() => {
+    registerServiceWorker().then((ok) => setReady(ok ? 'ok' : 'no-sw'))
+    // desktop: links an app opens "in a new tab" arrive here
+    window.nestDesktop?.onOpenTab?.(openWebTab)
+  }, [])
+
+  useEffect(() => {
+    if (ready === 'wait') return
+    // apps report data changes; recount what is not pushed yet
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== location.origin) return
+      const d = e.data as { nest?: string; id?: string }
+      if (d?.nest === 'data-changed' && d.id && getState().apps[d.id]) refreshPending(d.id)
+    }
+    window.addEventListener('message', onMsg)
+    syncedApps().forEach((a) => refreshPending(a.id))
+    checkAllUpdates()
+    const t = setInterval(checkAllUpdates, 30 * 60_000)
+    return () => {
+      window.removeEventListener('message', onMsg)
+      clearInterval(t)
+    }
+  }, [ready])
+
+  if (ready === 'wait') return <div className="h-full bg-surface" />
+  return (
+    <div className="h-full bg-surface text-on-surface font-body antialiased">
+      {ready === 'no-sw' && (
+        <div className="flex items-center gap-g-sm px-g-lg py-g-sm bg-error-container text-body-sm text-on-surface">
+          <Icon name="warning" size={16} /> This browser blocks the service worker NEST needs to run local and GitHub apps (private window?). Web pages still work.
+        </div>
+      )}
+      {mobile ? <Mobile query={query} setQuery={setQuery} /> : <Desktop query={query} setQuery={setQuery} />}
+      <Toast />
+    </div>
+  )
+}

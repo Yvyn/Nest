@@ -1,0 +1,49 @@
+{
+  "name": "nest",
+  "private": true,
+  "version": "0.1.0",
+  "description": "NEST \u2014 personal launcher for your web apps",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "desktop": "npm run build && electron .",
+    "desktop:dev": "NEST_DEV_URL=http://localhost:5173 electron .",
+    "dist:mac": "npm run build && electron-builder --mac"
+  },
+  "build": {
+    "appId": "dev.nest.launcher",
+    "productName": "NEST",
+    "files": [
+      "dist/**",
+      "electron/**"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "public/icon-512-rounded.png"
+    },
+    "directories": {
+      "output": "release"
+    }
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "autoprefixer": "^10.7.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

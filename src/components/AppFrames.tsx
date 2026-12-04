@@ -1,0 +1,181 @@
+import { createElement, useEffect, useRef, useState } from 'react'
+import { refreshPending } from '../lib/actions'
+import { isDesktopApp, openExternal } from '../lib/platform'
+import { getState, openApp, setTabTitle, useLive, useNest } from '../lib/store'
+import type { NestApp, Tab } from '../lib/types'
+import { Button, Icon } from './ui'
+
+/** Sites known to refuse being shown inside another page. In the browser/PWA they open outside NEST. */
+const NO_EMBED = /(^|\.)(google\.[a-z.]+|youtube\.com|github\.com|gitlab\.com|x\.com|twitter\.com|facebook\.com|instagram\.com|linkedin\.com|amazon\.[a-z.]+|chatgpt\.com|openai\.com|claude\.ai|anthropic\.com|notion\.so|slack\.com|discord\.com|figma\.com|apple\.com|icloud\.com|microsoft\.com|live\.com|office\.com|paypal\.com|reddit\.com|stackoverflow\.com|monobank\.ua|privatbank\.ua|wikipedia\.org)$/i
+
+export function blocksEmbedding(app: NestApp) {
+  if (app.kind !== 'web' || !app.url || isDesktopApp) return false
+  return NO_EMBED.test(new URL(app.url).hostname)
+}
+
+/** Open an app: inside NEST, or outside when a web page can't be embedded here. */
+export function launch(appId: string) {
+  const app = getState().apps[appId]
+  if (!app) return
+  if (blocksEmbedding(app)) return openExternal(app.url!)
+  openApp(appId)
+}
+
+// ---------- navigation of the frames ----------
+type WebviewEl = HTMLElement & {
+  goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean; loadURL(u: string): void
+}
+const frames = new Map<string, HTMLIFrameElement | WebviewEl>()
+
+/** id is an app id, or a web tab's key */
+export function navigate(appId: string, action: 'back' | 'forward' | 'reload') {
+  const el = frames.get(appId)
+  if (!el) return
+  if (el instanceof HTMLIFrameElement) {
+    try {
+      const w = el.contentWindow!
+      if (action === 'back') w.history.back()
+      else if (action === 'forward') w.history.forward()
+      else w.location.reload()
+    } catch {
+      // cross-origin page: only reload is possible
+      if (action === 'reload') el.src = el.src
+    }
+  } else {
+    if (action === 'back') el.goBack()
+    else if (action === 'forward') el.goForward()
+    else el.reload()
+  }
+}
+
+export const srcFor = (app: NestApp) => (app.kind === 'web' ? app.url! : `/run/${app.id}/`)
+
+/** All open app tabs stay mounted (hidden when inactive) so they keep their state. */
+export function AppFrames() {
+  const s = useNest()
+  const appTabs = s.tabs.filter((t): t is Extract<typeof t, { type: 'app' }> => t.type === 'app')
+  return (
+    <>
+      {appTabs.map((t) => {
+        const app = s.apps[t.appId]
+        if (!app) return null
+        return <Frame key={t.key} app={app} visible={s.active === t.key} />
+      })}
+      {s.tabs.map((t) => t.type === 'web' && <WebTabFrame key={t.key} tab={t} visible={s.active === t.key} />)}
+    </>
+  )
+}
+
+/** A page an app opened in a new tab. Pages of NEST's own apps stay in an iframe so they keep their app's data. */
+function WebTabFrame({ tab, visible }: { tab: Extract<Tab, { type: 'web' }>; visible: boolean }) {
+  const ref = useRef<HTMLIFrameElement | WebviewEl | null>(null)
+  const own = new URL(tab.url, location.href).origin === location.origin
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    frames.set(tab.key, el)
+    const onTitle = (e: Event) => setTabTitle(tab.key, (e as Event & { title: string }).title)
+    if (!own) el.addEventListener('page-title-updated', onTitle)
+    return () => {
+      frames.delete(tab.key)
+      el.removeEventListener('page-title-updated', onTitle)
+    }
+  }, [tab.key, own])
+  const style = { display: visible ? 'flex' : 'none' }
+  return (
+    <div style={style} className="absolute inset-0 flex-col bg-white">
+      {isDesktopApp && !own
+        ? createElement('webview', { ref, src: tab.url, partition: 'persist:nest-tabs', allowpopups: 'true', style: { flex: 1, width: '100%', height: '100%' } })
+        : (
+          <iframe
+            ref={ref as React.RefObject<HTMLIFrameElement>}
+            title={tab.title ?? tab.url}
+            src={tab.url}
+            onLoad={(e) => {
+              try {
+                const t = e.currentTarget.contentDocument?.title
+                if (t) setTabTitle(tab.key, t)
+              } catch {
+                /* other site */
+              }
+            }}
+            className="flex-1 w-full h-full border-0"
+            allow="clipboard-read; clipboard-write; fullscreen; microphone; camera; geolocation; autoplay"
+            allowFullScreen
+          />
+        )}
+    </div>
+  )
+}
+
+function Frame({ app, visible }: { app: NestApp; visible: boolean }) {
+  const live = useLive()
+  const nonce = live.reload[app.id] ?? 0
+  const suspended = live.suspended[app.id]
+  const ref = useRef<HTMLIFrameElement | WebviewEl | null>(null)
+  const [hint, setHint] = useState(false)
+
+  useEffect(() => {
+    if (ref.current) frames.set(app.id, ref.current)
+    return () => {
+      frames.delete(app.id)
+    }
+  })
+  useEffect(() => {
+    if (app.kind !== 'web' || isDesktopApp) return
+    setHint(false)
+    const t = setTimeout(() => setHint(true), 2500)
+    return () => clearTimeout(t)
+  }, [app.kind, nonce])
+  useEffect(() => {
+    if (visible) refreshPending(app.id)
+  }, [visible, app.id])
+
+  const style = { display: visible ? 'flex' : 'none' }
+  if (suspended) {
+    return (
+      <div style={style} className="absolute inset-0 items-center justify-center bg-surface text-on-surface-variant gap-g-sm">
+        <Icon name="sync" className="animate-spin" /> Updating data…
+      </div>
+    )
+  }
+
+  const useWebview = isDesktopApp && app.kind === 'web'
+  return (
+    <div style={style} className="absolute inset-0 flex-col bg-white">
+      {app.kind === 'web' && !isDesktopApp && hint && (
+        <div className="flex items-center justify-between gap-g-sm px-g-md py-g-xs bg-surface-low border-b border-outline-variant text-body-sm text-on-surface-variant">
+          <span>Page blank? This site doesn’t allow being shown inside other apps.</span>
+          <div className="flex gap-g-xs">
+            <Button size="sm" variant="ghost" onClick={() => setHint(false)}>
+              Hide
+            </Button>
+            <Button size="sm" icon="open_in_new" onClick={() => openExternal(app.url!)}>
+              Open in browser
+            </Button>
+          </div>
+        </div>
+      )}
+      {useWebview
+        ? createElement('webview', {
+            key: nonce,
+            ref,
+            src: app.url,
+            partition: `persist:nest-${app.id}`,
+            allowpopups: 'true',
+            style: { flex: 1, width: '100%', height: '100%' },
+          })
+        : (
+          <iframe
+            key={nonce}
+            ref={ref as React.RefObject<HTMLIFrameElement>}
+            title={app.name}
+            src={srcFor(app)}
+            className="flex-1 w-full h-full border-0"
+            allow="clipboard-read; clipboard-write; fullscreen; microphone; camera; geolocation; autoplay"
+            allowFullScreen
+          />
+        )}
+    </div>
+  )
+}
