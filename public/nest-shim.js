@@ -1,10 +1,10 @@
-/* NEST app shim — runs first inside every installed app (/run/<appId>/).
+/* NEST app shim — runs first inside every installed app (<base>/run/<appId>/).
  * Gives each app its own localStorage / sessionStorage / IndexedDB namespace,
  * so apps don't see each other's data or NEST's, and tells NEST when data changes.
  * Keep the prefixes in sync with src/lib/appdata.ts.
  */
 ;(function () {
-  var m = location.pathname.match(/^\/run\/([^/]+)\//)
+  var m = location.pathname.match(/\/run\/([^/]+)\//)
   if (!m) return
   var id = m[1]
   var LS = 'nestapp:' + id + ':'

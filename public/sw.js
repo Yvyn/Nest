@@ -1,14 +1,16 @@
 /* NEST service worker
- * - serves installed app files from IndexedDB at /run/<appId>/<path>
- * - injects /nest-shim.js into app HTML so each app gets its own storage namespace
+ * - serves installed app files from IndexedDB at <base>/run/<appId>/<path>
+ * - injects nest-shim.js into app HTML so each app gets its own storage namespace
  * - caches the NEST shell and fonts for offline use
  */
+// NEST may live at the site root (desktop app) or in a folder (e.g. GitHub Pages: /Nest/)
+const BASE = new URL('./', self.location).pathname
 const SHELL_CACHE = 'nest-shell-v1'
 const FONT_CACHE = 'nest-fonts-v1'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon.svg', '/nest-shim.js'])).catch(() => {}),
+    caches.open(SHELL_CACHE).then((c) => c.addAll([BASE, BASE + 'manifest.webmanifest', BASE + 'icon.svg', BASE + 'nest-shim.js'])).catch(() => {}),
   )
   self.skipWaiting()
 })
@@ -59,7 +61,7 @@ function mimeOf(path) {
   return MIME[ext] || 'application/octet-stream'
 }
 
-const SHIM_TAG = '<script src="/nest-shim.js"></script>'
+const SHIM_TAG = '<script src="' + BASE + 'nest-shim.js"></script>'
 function injectShim(html) {
   const m = html.match(/<head[^>]*>/i)
   if (m) return html.replace(m[0], m[0] + SHIM_TAG)
@@ -93,7 +95,7 @@ async function serveAppFile(appId, rawPath, isNavigation) {
   return null
 }
 
-const RUN_RE = /^\/run\/([^/]+)(\/.*)?$/
+const RUN_RE = new RegExp('^' + BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 'run/([^/]+)(/.*)?$')
 
 self.addEventListener('fetch', (event) => {
   const req = event.request
@@ -118,13 +120,13 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  if (url.pathname === '/sw.js') return
+  if (url.pathname === BASE + 'sw.js') return
 
   event.respondWith(
     (async () => {
       // An app built with absolute paths (e.g. "/assets/x.js") asks NEST's root.
       // If the request came from an app page, serve the app's own file.
-      if (event.clientId && url.pathname !== '/nest-shim.js') {
+      if (event.clientId && url.pathname !== BASE + 'nest-shim.js') {
         const client = await self.clients.get(event.clientId)
         const cm = client && new URL(client.url).pathname.match(RUN_RE)
         if (cm) {
@@ -132,6 +134,8 @@ self.addEventListener('fetch', (event) => {
           if (res) return res
         }
       }
+      // outside NEST's folder (other pages on the same site): leave alone
+      if (!url.pathname.startsWith(BASE)) return fetch(req)
       return shell(req)
     })(),
   )
@@ -151,10 +155,10 @@ async function shell(req) {
   const cache = await caches.open(SHELL_CACHE)
   try {
     const res = await fetch(req)
-    if (res.ok) cache.put(req.mode === 'navigate' ? '/' : req, res.clone())
+    if (res.ok) cache.put(req.mode === 'navigate' ? BASE : req, res.clone())
     return res
   } catch (e) {
-    const hit = await cache.match(req.mode === 'navigate' ? '/' : req)
+    const hit = await cache.match(req.mode === 'navigate' ? BASE : req)
     if (hit) return hit
     throw e
   }

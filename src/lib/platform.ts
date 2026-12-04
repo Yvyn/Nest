@@ -25,7 +25,8 @@ export function openExternal(url: string) {
 export async function registerServiceWorker(): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false
   try {
-    await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    const base = import.meta.env.BASE_URL
+    await navigator.serviceWorker.register(`${base}sw.js`, { scope: base })
     await navigator.serviceWorker.ready
     if (!navigator.serviceWorker.controller) {
       await new Promise<void>((resolve) => {

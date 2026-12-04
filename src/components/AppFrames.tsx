@@ -48,7 +48,7 @@ export function navigate(appId: string, action: 'back' | 'forward' | 'reload') {
   }
 }
 
-export const srcFor = (app: NestApp) => (app.kind === 'web' ? app.url! : `/run/${app.id}/`)
+export const srcFor = (app: NestApp) => (app.kind === 'web' ? app.url! : `${import.meta.env.BASE_URL}run/${app.id}/`)
 
 /** All open app tabs stay mounted (hidden when inactive) so they keep their state. */
 export function AppFrames() {
