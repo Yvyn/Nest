@@ -48,6 +48,9 @@ export function navigate(appId: string, action: 'back' | 'forward' | 'reload') {
   }
 }
 
+/** Other sites run sandboxed without top navigation, so they can't replace NEST itself (frame-busting, target=_top links). */
+const WEB_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-presentation allow-pointer-lock allow-storage-access-by-user-activation'
+
 export const srcFor = (app: NestApp) => (app.kind === 'web' ? app.url! : `${import.meta.env.BASE_URL}run/${app.id}/`)
 
 /** All open app tabs stay mounted (hidden when inactive) so they keep their state. */
@@ -91,6 +94,7 @@ function WebTabFrame({ tab, visible }: { tab: Extract<Tab, { type: 'web' }>; vis
             ref={ref as React.RefObject<HTMLIFrameElement>}
             title={tab.title ?? tab.url}
             src={tab.url}
+            sandbox={own ? undefined : WEB_SANDBOX}
             onLoad={(e) => {
               try {
                 const t = e.currentTarget.contentDocument?.title
@@ -171,6 +175,7 @@ function Frame({ app, visible }: { app: NestApp; visible: boolean }) {
             ref={ref as React.RefObject<HTMLIFrameElement>}
             title={app.name}
             src={srcFor(app)}
+            sandbox={app.kind === 'web' ? WEB_SANDBOX : undefined}
             className="flex-1 w-full h-full border-0"
             allow="clipboard-read; clipboard-write; fullscreen; microphone; camera; geolocation; autoplay"
             allowFullScreen

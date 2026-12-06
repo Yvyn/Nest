@@ -17,7 +17,10 @@ const macDesktop = isMac && typeof window !== 'undefined' && !!window.nestDeskto
 function useInsets() {
   // like Safari/Chrome: macOS hides the window buttons in full screen, so the header moves left into their space
   const [fullscreen, setFullscreen] = useState(false)
-  useEffect(() => window.nestDesktop?.onFullscreen(setFullscreen), [])
+  // block body: onFullscreen returns an object, and React would call it as a cleanup on unmount
+  useEffect(() => {
+    window.nestDesktop?.onFullscreen(setFullscreen)
+  }, [])
   const buttons = macDesktop && !fullscreen
   return {
     /** tab row: pinned to the window edges, after the macOS window buttons when shown */

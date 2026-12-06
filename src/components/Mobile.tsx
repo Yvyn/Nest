@@ -2,10 +2,10 @@ import { useState, type ReactNode } from 'react'
 import { pull, pullAll, push, pushAll, syncedApps } from '../lib/actions'
 import { activate, closeTab, goHome, openTab, useLive, useNest } from '../lib/store'
 import type { Tab } from '../lib/types'
-import { AppFrames } from './AppFrames'
+import { AppFrames, navigate } from './AppFrames'
 import { TabPage } from './Desktop'
 import { Launcher } from './Launcher'
-import { Button, Icon, Logo, Spinner, appMeta } from './ui'
+import { Button, Icon, IconButton, Logo, Spinner } from './ui'
 
 const SAFE_TOP = 'pt-[env(safe-area-inset-top)]'
 
@@ -16,6 +16,9 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
   const found = s.tabs.find((t) => t.key === s.active)
   const active = found?.type === 'home' ? undefined : found
   const app = active?.type === 'app' ? s.apps[active.appId] : undefined
+  /** an app or a page it opened in a new tab: shown in a frame, with back / forward / reload */
+  const frameId = app ? app.id : active?.type === 'web' ? active.key : undefined
+  const frameTitle = app ? app.name : active?.type === 'web' ? active.title ?? active.url : undefined
   const showTabs = view === 'tabs'
 
   const appTabs = s.tabs.filter((t) => t.type === 'app')
@@ -29,7 +32,20 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
 
   let header: ReactNode
   if (showTabs) header = <PageHeader title="Open Apps" right={<span className="px-g-md py-g-xs rounded border border-outline-variant font-mono text-mono-sm text-on-surface-variant">{appTabs.length} active</span>} />
-  else if (app) header = <PageHeader title={app.name} right={appMeta(app)} small />
+  else if (frameId)
+    header = (
+      <PageHeader
+        title={frameTitle!}
+        small
+        right={
+          <div className="flex items-center gap-g-xs shrink-0">
+            <IconButton icon="arrow_back" label="Back" onClick={() => navigate(frameId, 'back')} />
+            <IconButton icon="arrow_forward" label="Forward" onClick={() => navigate(frameId, 'forward')} />
+            <IconButton icon="refresh" label="Reload" onClick={() => navigate(frameId, 'reload')} />
+          </div>
+        }
+      />
+    )
   else if (active?.type === 'add') header = <PageHeader title="Add App" right="Import" />
   else if (active?.type === 'global') header = <PageHeader title="Global Settings" right="Hub & Sync" />
   else if (active?.type === 'appSettings') header = <PageHeader title="App Settings" right={s.apps[active.appId]?.name} />
@@ -72,7 +88,7 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
             <TabsOverview onPick={(k) => go(() => activate(k))} onHome={() => go(goHome)} />
           </div>
         ) : (
-          !app && (
+          !frameId && (
             <div className="absolute inset-0 overflow-y-auto bg-surface">
               <div className="px-g-lg py-g-lg">{active ? <TabPage tab={active} mobile /> : <Launcher mobile query={query} />}</div>
             </div>
