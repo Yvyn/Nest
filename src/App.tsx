@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { checkAllUpdates, refreshPending, syncedApps } from './lib/actions'
 import { registerServiceWorker } from './lib/platform'
-import { getState, openWebTab } from './lib/store'
+import { closeTab, getState, openWebTab } from './lib/store'
 import { checkSelfUpdate } from './lib/selfUpdate'
 import { Desktop } from './components/Desktop'
 import { Mobile } from './components/Mobile'
@@ -29,6 +29,11 @@ export function App() {
     registerServiceWorker().then((ok) => setReady(ok ? 'ok' : 'no-sw'))
     // desktop: links an app opens "in a new tab" arrive here
     window.nestDesktop?.onOpenTab?.(openWebTab)
+    // desktop: Cmd+W closes the open tab (on the home screen it does nothing)
+    window.nestDesktop?.onCloseTab?.(() => {
+      const key = getState().active
+      if (key) closeTab(key)
+    })
     // desktop app: offer a newer NEST (installed only when the user clicks Update)
     checkSelfUpdate()
     const t = setInterval(() => checkSelfUpdate(), 6 * 3600_000)

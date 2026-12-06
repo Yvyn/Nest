@@ -16,7 +16,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # the whole Mac app, offered as an update when its own code (not only the web part) changed
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:mac -- --arm64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: |
+            release/NEST-arm64.zip
+            release/NEST-arm64.dmg
+
   deploy:
+    needs: mac
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -36,6 +57,10 @@ jobs:
           mkdir -p dist/desktop
           (cd dist-desktop && zip -qr ../dist/desktop/nest-desktop.zip .)
           cp dist-desktop/version.json dist/desktop/version.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dist/desktop
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

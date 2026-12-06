@@ -8,3 +8,4 @@ release
 .env.*
 *.log
 dist-desktop
+electron/shell.json

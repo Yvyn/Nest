@@ -1,11 +1,15 @@
 // NEST desktop: serves the built web app on a fixed local port (so the service worker
 // and app data keep the same origin between launches) and opens it in a window.
-const { app, BrowserWindow, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
 
-const PORT = 47821
+// Run from the project (not the installed app): own data folder and port, so it never touches
+// the installed NEST and both can be open at once.
+const DEV = !app.isPackaged
+if (DEV) app.setPath('userData', path.join(app.getPath('appData'), 'nest-dev'))
+const PORT = DEV ? 47822 : 47821
 const DIST = path.join(__dirname, '..', 'dist')
 const { unzipSync } = require('fflate')
 const UPDATE_URL = process.env.NEST_UPDATE_URL || require('../package.json').nest?.updateUrl
@@ -57,16 +61,64 @@ function pickRoot() {
   ROOT = dl && fs.existsSync(path.join(APP_DIR(), 'index.html')) && (!bundled || dl.built > bundled.built) ? APP_DIR() : DIST
 }
 
+// fingerprint of this app's own code (written at build time); missing when run from the project
+const SHELL = (() => {
+  try {
+    return require('./shell.json').shell
+  } catch {
+    return null
+  }
+})()
+// the running NEST.app, if it can replace itself (a packaged Mac app)
+const APP_BUNDLE = app.isPackaged && process.platform === 'darwin' ? path.resolve(process.execPath, '../../..') : null
+let latestSeen = null
+/** The whole app has to be replaced, not only the web files. */
+const needsFullUpdate = (latest) => !!(APP_BUNDLE && SHELL && latest?.shell && latest.shell !== SHELL)
+
 ipcMain.handle('nest:update-check', async () => {
   const current = readVersion(ROOT)
   if (!UPDATE_URL) return { current, available: false }
   const res = await fetch(UPDATE_URL + 'version.json', { cache: 'no-store' })
   if (!res.ok) throw new Error('Could not check for updates')
-  const latest = await res.json()
-  return { current, latest, available: !current || latest.built > current.built }
+  const latest = (latestSeen = await res.json())
+  return { current, latest, available: !current || latest.built > current.built || needsFullUpdate(latest) }
 })
 
+/** Download the new NEST.app, swap it in after this one quits, and start it. Data lives elsewhere and stays. */
+async function installFullUpdate() {
+  const { execFile, spawn } = require('child_process')
+  const run = (cmd, args) => new Promise((ok, no) => execFile(cmd, args, (err) => (err ? no(err) : ok())))
+  try {
+    fs.accessSync(path.dirname(APP_BUNDLE), fs.constants.W_OK)
+  } catch {
+    throw new Error(`NEST cannot update itself in ${path.dirname(APP_BUNDLE)}. Install the new version from the .dmg.`)
+  }
+  const res = await fetch(UPDATE_URL + `NEST-${process.arch}.zip`, { cache: 'no-store' })
+  if (!res.ok) throw new Error('Download failed')
+  const work = path.join(app.getPath('temp'), 'nest-update')
+  fs.rmSync(work, { recursive: true, force: true })
+  fs.mkdirSync(work, { recursive: true })
+  const zip = path.join(work, 'NEST.zip')
+  fs.writeFileSync(zip, Buffer.from(await res.arrayBuffer()))
+  await run('/usr/bin/ditto', ['-x', '-k', zip, work]) // keeps the symlinks inside the .app
+  const next = path.join(work, 'NEST.app')
+  if (!fs.existsSync(path.join(next, 'Contents', 'MacOS'))) throw new Error('The downloaded update is broken')
+  // runs after NEST quits: keep the old app until the new one is in place, put it back if anything fails
+  const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`
+  const script = `
+    while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done
+    xattr -cr ${q(next)} 2>/dev/null
+    if mv ${q(APP_BUNDLE)} ${q(APP_BUNDLE + '.old')}; then
+      if mv ${q(next)} ${q(APP_BUNDLE)}; then rm -rf ${q(APP_BUNDLE + '.old')}; else mv ${q(APP_BUNDLE + '.old')} ${q(APP_BUNDLE)}; fi
+    fi
+    open ${q(APP_BUNDLE)}
+    rm -rf ${q(work)}`
+  spawn('/bin/sh', ['-c', script], { detached: true, stdio: 'ignore' }).unref()
+  app.quit()
+}
+
 ipcMain.handle('nest:update-install', async (e) => {
+  if (needsFullUpdate(latestSeen)) return installFullUpdate()
   const res = await fetch(UPDATE_URL + 'nest-desktop.zip', { cache: 'no-store' })
   if (!res.ok) throw new Error('Download failed')
   const files = unzipSync(new Uint8Array(await res.arrayBuffer()))
@@ -263,6 +315,26 @@ ipcMain.on('nest:open-external', (_e, url) => {
   if (/^https?:\/\//.test(url)) shell.openExternal(url)
 })
 
+// standard menus, but Cmd+W closes the current NEST tab instead of the whole window
+function setMenu() {
+  const closeTab = {
+    label: 'Close Tab',
+    accelerator: 'CmdOrCtrl+W',
+    click: () => BrowserWindow.getAllWindows()[0]?.webContents.send('nest:close-tab'),
+  }
+  const mac = process.platform === 'darwin'
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(mac ? [{ role: 'appMenu' }] : []),
+      { label: 'File', submenu: [closeTab, ...(mac ? [] : [{ role: 'quit' }])] },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      // no 'close' item here: its Cmd+W would win over Close Tab
+      { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [{ type: 'separator' }, { role: 'front' }] : [])] },
+    ]),
+  )
+}
+
 const single = app.requestSingleInstanceLock()
 if (!single) app.quit()
 else {
@@ -279,6 +351,7 @@ else {
       // localhost, not 127.0.0.1: some embedded players (video clips) refuse IP-address sites
       url = `http://localhost:${PORT}/`
     }
+    setMenu()
     createWindow(url)
     app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow(url))
   })

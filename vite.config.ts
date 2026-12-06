@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -12,10 +13,17 @@ function versionFile(): Plugin {
       version = 'dev'
     }
   }
+  // commit time, not build time: the web update and the Mac app built from one commit must match
+  let built = new Date().toISOString()
+  try {
+    built = new Date(execSync('git log -1 --format=%cI').toString().trim()).toISOString()
+  } catch {}
+  const { shellHash } = createRequire(import.meta.url)('./scripts/shell-hash.cjs')
+  const shell = shellHash()
   return {
     name: 'nest-version',
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version, built: new Date().toISOString() }) })
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version, built, shell }) })
     },
   }
 }
