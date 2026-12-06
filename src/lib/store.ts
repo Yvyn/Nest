@@ -207,5 +207,5 @@ export function activate(key: string) {
   setState((s) => ({ ...s, active: key }))
 }
 export function openApp(appId: string) {
-  openTab({ type: 'app', appId })
+  openTab({ type: 'app', appId, key: `app:${appId}:${Date.now()}` })
 }

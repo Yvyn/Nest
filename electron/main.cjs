@@ -303,6 +303,31 @@ app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() === 'webview') {
     contents.setWindowOpenHandler((d) => openWindow(contents.hostWebContents ?? contents, d))
   }
+  // right-click menu: open links in a new NEST tab, copy/paste, inspect
+  contents.on('context-menu', (_e, p) => {
+    const host = contents.getType() === 'webview' ? contents.hostWebContents ?? contents : contents
+    const items = []
+    if (/^https?:\/\//.test(p.linkURL)) {
+      items.push(
+        { label: 'Open Link in New Tab', click: () => host.send('nest:open-tab', p.linkURL) },
+        { label: 'Open Link in Browser', click: () => shell.openExternal(p.linkURL) },
+        { label: 'Copy Link', click: () => require('electron').clipboard.writeText(p.linkURL) },
+        { type: 'separator' },
+      )
+    }
+    if (p.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' })
+    else if (p.selectionText) items.push({ role: 'copy' }, { type: 'separator' })
+    // only for other sites: in NEST's own window these would act on NEST itself
+    if (contents.getType() === 'webview') {
+      items.push(
+        { label: 'Back', enabled: contents.navigationHistory.canGoBack(), click: () => contents.navigationHistory.goBack() },
+        { label: 'Reload', click: () => contents.reload() },
+        { type: 'separator' },
+      )
+    }
+    items.push({ label: 'Inspect Element', click: () => contents.inspectElement(p.x, p.y) })
+    Menu.buildFromTemplate(items).popup()
+  })
   // web pages inside <webview> get no Node access
   contents.on('will-attach-webview', (_ev, prefs) => {
     delete prefs.preload

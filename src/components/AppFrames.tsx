@@ -27,9 +27,9 @@ type WebviewEl = HTMLElement & {
 }
 const frames = new Map<string, HTMLIFrameElement | WebviewEl>()
 
-/** id is an app id, or a web tab's key */
-export function navigate(appId: string, action: 'back' | 'forward' | 'reload') {
-  const el = frames.get(appId)
+/** id is the tab's key */
+export function navigate(tabKey: string, action: 'back' | 'forward' | 'reload') {
+  const el = frames.get(tabKey)
   if (!el) return
   if (el instanceof HTMLIFrameElement) {
     try {
@@ -62,7 +62,7 @@ export function AppFrames() {
       {appTabs.map((t) => {
         const app = s.apps[t.appId]
         if (!app) return null
-        return <Frame key={t.key} app={app} visible={s.active === t.key} />
+        return <Frame key={t.key} tabKey={t.key} app={app} visible={s.active === t.key} />
       })}
       {s.tabs.map((t) => t.type === 'web' && <WebTabFrame key={t.key} tab={t} visible={s.active === t.key} />)}
     </>
@@ -132,7 +132,7 @@ function useServer(app: NestApp, nonce: number) {
   return { ...state, retry: () => setAttempt((n) => n + 1) }
 }
 
-function Frame({ app, visible }: { app: NestApp; visible: boolean }) {
+function Frame({ app, tabKey, visible }: { app: NestApp; tabKey: string; visible: boolean }) {
   const live = useLive()
   const nonce = live.reload[app.id] ?? 0
   const suspended = live.suspended[app.id]
@@ -141,9 +141,9 @@ function Frame({ app, visible }: { app: NestApp; visible: boolean }) {
   const server = useServer(app, nonce)
 
   useEffect(() => {
-    if (ref.current) frames.set(app.id, ref.current)
+    if (ref.current) frames.set(tabKey, ref.current)
     return () => {
-      frames.delete(app.id)
+      frames.delete(tabKey)
     }
   })
   useEffect(() => {

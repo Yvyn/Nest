@@ -108,7 +108,7 @@ function TabStrip({ active, insets }: { active?: Tab; insets: Insets }) {
   const synced = syncedApps()
   const allPending = synced.reduce((n, a) => n + (live.pending[a.id] ?? 0), 0)
   const isAppView = active?.type === 'app' || active?.type === 'web'
-  const frameId = appId ?? (active?.type === 'web' ? active.key : undefined)
+  const frameId = isAppView ? active.key : undefined
   const onSettingsPage = active?.type === 'global' || active?.type === 'add'
 
   return (

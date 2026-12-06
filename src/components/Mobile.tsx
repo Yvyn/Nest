@@ -17,7 +17,7 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
   const active = found?.type === 'home' ? undefined : found
   const app = active?.type === 'app' ? s.apps[active.appId] : undefined
   /** an app or a page it opened in a new tab: shown in a frame, with back / forward / reload */
-  const frameId = app ? app.id : active?.type === 'web' ? active.key : undefined
+  const frameId = app || active?.type === 'web' ? active!.key : undefined
   const frameTitle = app ? app.name : active?.type === 'web' ? active.title ?? active.url : undefined
   const showTabs = view === 'tabs'
 
