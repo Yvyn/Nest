@@ -5,6 +5,8 @@ declare global {
       platform: string
       openExternal: (url: string) => void
       onFullscreen: (cb: (on: boolean) => void) => void
+      pickFolder?: () => Promise<string | null>
+      ensureServer?: (s: { id: string; url: string; dir: string; command: string }) => Promise<{ ok: boolean; error?: string }>
       onCloseTab?: (cb: () => void) => void
       onOpenTab?: (cb: (url: string) => void) => void
       checkUpdate?: () => Promise<{ current?: NestVersion | null; latest?: NestVersion; available: boolean }>

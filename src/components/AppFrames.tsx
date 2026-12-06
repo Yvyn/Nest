@@ -112,12 +112,33 @@ function WebTabFrame({ tab, visible }: { tab: Extract<Tab, { type: 'web' }>; vis
   )
 }
 
+/** Desktop: a web app with a local server set in its settings gets that server started before the page loads. */
+function useServer(app: NestApp, nonce: number) {
+  const need = !!(app.kind === 'web' && app.url && app.server?.dir && app.server.command && window.nestDesktop?.ensureServer)
+  const [state, setState] = useState<{ state: 'starting' | 'ok' | 'error'; error?: string }>({ state: need ? 'starting' : 'ok' })
+  const [attempt, setAttempt] = useState(0)
+  const { url, server } = app
+  useEffect(() => {
+    if (!need) return setState({ state: 'ok' })
+    let live = true
+    setState({ state: 'starting' })
+    window.nestDesktop!.ensureServer!({ id: app.id, url: url!, dir: server!.dir, command: server!.command })
+      .then((r) => live && setState(r.ok ? { state: 'ok' } : { state: 'error', error: r.error }))
+      .catch((e) => live && setState({ state: 'error', error: String(e) }))
+    return () => {
+      live = false
+    }
+  }, [need, app.id, url, server?.dir, server?.command, nonce, attempt])
+  return { ...state, retry: () => setAttempt((n) => n + 1) }
+}
+
 function Frame({ app, visible }: { app: NestApp; visible: boolean }) {
   const live = useLive()
   const nonce = live.reload[app.id] ?? 0
   const suspended = live.suspended[app.id]
   const ref = useRef<HTMLIFrameElement | WebviewEl | null>(null)
   const [hint, setHint] = useState(false)
+  const server = useServer(app, nonce)
 
   useEffect(() => {
     if (ref.current) frames.set(app.id, ref.current)
@@ -140,6 +161,26 @@ function Frame({ app, visible }: { app: NestApp; visible: boolean }) {
     return (
       <div style={style} className="absolute inset-0 items-center justify-center bg-surface text-on-surface-variant gap-g-sm">
         <Icon name="sync" className="animate-spin" /> Updating data…
+      </div>
+    )
+  }
+
+  if (server.state !== 'ok') {
+    return (
+      <div style={style} className="absolute inset-0 flex-col items-center justify-center gap-g-md bg-surface text-on-surface-variant p-g-lg">
+        {server.state === 'starting' ? (
+          <span className="flex items-center gap-g-sm">
+            <Icon name="sync" className="animate-spin" /> Starting server…
+          </span>
+        ) : (
+          <>
+            <span className="text-on-surface">Could not start the server</span>
+            <pre className="max-w-[720px] w-full whitespace-pre-wrap font-mono text-mono-sm bg-surface-lowest rounded p-g-md">{server.error}</pre>
+            <Button size="sm" icon="refresh" onClick={server.retry}>
+              Try Again
+            </Button>
+          </>
+        )}
       </div>
     )
   }

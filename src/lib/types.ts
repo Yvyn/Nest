@@ -28,6 +28,8 @@ export interface NestApp {
   iconData?: string
   /** web page URL (kind 'web') */
   url?: string
+  /** desktop: a local dev server NEST starts itself when the page does not answer */
+  server?: { dir: string; command: string }
   github?: GithubSource
   channel: Channel
   /** human version of installed code: tag, or branch@sha */

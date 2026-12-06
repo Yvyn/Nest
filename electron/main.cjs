@@ -1,6 +1,6 @@
 // NEST desktop: serves the built web app on a fixed local port (so the service worker
 // and app data keep the same origin between launches) and opens it in a window.
-const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
@@ -313,6 +313,54 @@ app.on('web-contents-created', (_e, contents) => {
 
 ipcMain.on('nest:open-external', (_e, url) => {
   if (/^https?:\/\//.test(url)) shell.openExternal(url)
+})
+
+// ---------- local dev servers of web apps: started on demand, stopped when NEST quits ----------
+const servers = new Map() // app id -> { child, log }
+const answers = async (url) => {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(1500) })
+    return true
+  } catch {
+    return false
+  }
+}
+
+ipcMain.handle('nest:pick-folder', async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { properties: ['openDirectory'] })
+  return r.canceled ? null : r.filePaths[0]
+})
+
+ipcMain.handle('nest:ensure-server', async (_e, { id, url, dir, command }) => {
+  if (await answers(url)) return { ok: true }
+  if (!fs.existsSync(dir)) return { ok: false, error: `Folder not found: ${dir}` }
+  let s = servers.get(id)
+  if (!s || s.child.exitCode !== null) {
+    const { spawn } = require('child_process')
+    // the user's shell with their profile, so npm/node/pnpm are found as in Terminal
+    const sh = process.env.SHELL || '/bin/zsh'
+    const child = spawn(sh, ['-ilc', command], { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BROWSER: 'none' } })
+    s = { child, log: '' }
+    const keep = (d) => (s.log = (s.log + d).slice(-2000))
+    child.stdout.on('data', keep)
+    child.stderr.on('data', keep)
+    servers.set(id, s)
+  }
+  for (let i = 0; i < 120; i++) {
+    if (await answers(url)) return { ok: true }
+    if (s.child.exitCode !== null) break
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  const last = s.log.trim().split('\n').slice(-6).join('\n')
+  return { ok: false, error: s.child.exitCode !== null ? `The server stopped.\n${last}` : `No answer from ${url} after 60 s.\n${last}` }
+})
+
+app.on('will-quit', () => {
+  for (const { child } of servers.values()) {
+    try {
+      process.kill(-child.pid, 'SIGTERM') // the whole group: shell, npm and the server it started
+    } catch {}
+  }
 })
 
 // standard menus, but Cmd+W closes the current NEST tab instead of the whole window

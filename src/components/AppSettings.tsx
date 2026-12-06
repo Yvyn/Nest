@@ -1,4 +1,4 @@
-import { isIOS } from '../lib/platform'
+import { isDesktopApp, isIOS } from '../lib/platform'
 import { useEffect, useRef, useState } from 'react'
 import {
   checkUpdate, createDataRepo, linkDataRepo, normalizeUrl, previewGithub, pull, push, refreshPending, reloadApp,
@@ -23,6 +23,8 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
   const busy = live.busy[app.id]
   const [name, setName] = useState(app.name)
   const [webUrl, setWebUrl] = useState(app.url ?? '')
+  const [serverDir, setServerDir] = useState(app.server?.dir ?? '')
+  const [serverCmd, setServerCmd] = useState(app.server?.command ?? 'npm run dev')
   const [channel, setChannel] = useState<Channel>(app.channel)
   const currentFolder = folderOf(s, app.id)
   const [folder, setFolder] = useState(currentFolder?.id ?? '')
@@ -69,6 +71,7 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
         return toast(e instanceof Error ? e.message : String(e), 'error')
       }
       if (patch.url !== app.url) reloadApp(app.id)
+      patch.server = serverDir.trim() && serverCmd.trim() ? { dir: serverDir.trim(), command: serverCmd.trim() } : undefined
     }
     updateApp(app.id, patch)
     if (folder === '__new') moveApp(app.id, { newFolder: newFolder.trim() || 'Folder' })
@@ -315,6 +318,21 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
               <Label>Page URL</Label>
               <input className={input} value={webUrl} onChange={(e) => setWebUrl(e.target.value)} inputMode="url" autoCapitalize="off" />
             </label>
+          )}
+          {app.kind === 'web' && isDesktopApp && window.nestDesktop?.pickFolder && (
+            <>
+              <label className={`flex flex-col gap-g-xs ${mobile ? '' : 'col-span-2'}`}>
+                <Label>Local server: project folder (NEST starts it when the page doesn't answer)</Label>
+                <div className="flex gap-g-sm">
+                  <input className={input} placeholder="Not set" value={serverDir} onChange={(e) => setServerDir(e.target.value)} autoCapitalize="off" />
+                  <Button onClick={async () => setServerDir((await window.nestDesktop!.pickFolder!()) ?? serverDir)}>Choose…</Button>
+                </div>
+              </label>
+              <label className={`flex flex-col gap-g-xs ${mobile ? '' : 'col-span-2'}`}>
+                <Label>Start command</Label>
+                <input className={input} value={serverCmd} onChange={(e) => setServerCmd(e.target.value)} autoCapitalize="off" />
+              </label>
+            </>
           )}
         </div>
       </Card>
