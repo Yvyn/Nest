@@ -19,10 +19,13 @@ const MIME = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
 }
 
+const MIGRATE_PATH = '/__nest-migrate'
 function serve() {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const url = decodeURIComponent((req.url || '/').split('?')[0])
+      // blank page used only by the one-time data move (it must not run NEST itself)
+      if (url === MIGRATE_PATH) return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>.</title>')
       const root = ROOT
       let file = path.normalize(path.join(root, url))
       if (!file.startsWith(root)) return res.writeHead(403).end()
@@ -82,6 +85,108 @@ ipcMain.handle('nest:update-install', async (e) => {
   ROOT = APP_DIR()
   e.sender.reloadIgnoringCache()
 })
+
+// ---------- one-time move of the user's data from http://127.0.0.1 to http://localhost ----------
+// The browser treats them as different sites, so without this NEST would start empty.
+const MIGRATED_FILE = () => path.join(app.getPath('userData'), 'migrated-to-localhost')
+
+// runs inside the old page: every localStorage key and every IndexedDB database
+const DUMP_JS = `(async () => {
+  const enc = async (v) => {
+    if (v instanceof Blob) return { __nestBlob: true, type: v.type, name: v instanceof File ? v.name : null, bytes: new Uint8Array(await v.arrayBuffer()) }
+    if (Array.isArray(v)) return Promise.all(v.map(enc))
+    if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
+      const o = {}
+      for (const k of Object.keys(v)) o[k] = await enc(v[k])
+      return o
+    }
+    return v
+  }
+  const ls = {}
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); ls[k] = localStorage.getItem(k) }
+  const dbs = []
+  for (const { name } of await indexedDB.databases()) {
+    if (!name) continue
+    const db = await new Promise((ok, no) => { const r = indexedDB.open(name); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+    const stores = []
+    for (const s of Array.from(db.objectStoreNames)) {
+      const os = db.transaction(s).objectStore(s)
+      const indexes = Array.from(os.indexNames).map((n) => { const ix = os.index(n); return { name: n, keyPath: ix.keyPath, unique: ix.unique, multiEntry: ix.multiEntry } })
+      const records = await new Promise((ok, no) => {
+        const out = []
+        const c = db.transaction(s).objectStore(s).openCursor()
+        c.onsuccess = () => { const cur = c.result; if (!cur) return ok(out); out.push([cur.primaryKey, cur.value]); cur.continue() }
+        c.onerror = () => no(c.error)
+      })
+      for (const r of records) r[1] = await enc(r[1])
+      stores.push({ name: s, keyPath: os.keyPath, autoIncrement: os.autoIncrement, indexes, records })
+    }
+    dbs.push({ name, version: db.version, stores })
+    db.close()
+  }
+  return { ls, dbs }
+})()`
+
+// runs inside the new page: writes the dump back
+const LOAD_JS = `(async () => {
+  const dump = await window.nestMigrate.take()
+  const dec = (v) => {
+    if (v && v.__nestBlob) return v.name != null ? new File([v.bytes], v.name, { type: v.type }) : new Blob([v.bytes], { type: v.type })
+    if (Array.isArray(v)) return v.map(dec)
+    if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) { for (const k of Object.keys(v)) v[k] = dec(v[k]) }
+    return v
+  }
+  for (const [k, v] of Object.entries(dump.ls)) localStorage.setItem(k, v)
+  for (const d of dump.dbs) {
+    await new Promise((ok, no) => indexedDB.deleteDatabase(d.name).onsuccess = ok)
+    const db = await new Promise((ok, no) => {
+      const r = indexedDB.open(d.name, d.version)
+      r.onupgradeneeded = () => {
+        for (const s of d.stores) {
+          const os = r.result.createObjectStore(s.name, { keyPath: s.keyPath ?? undefined, autoIncrement: s.autoIncrement })
+          for (const ix of s.indexes) os.createIndex(ix.name, ix.keyPath, { unique: ix.unique, multiEntry: ix.multiEntry })
+        }
+      }
+      r.onsuccess = () => ok(r.result)
+      r.onerror = () => no(r.error)
+    })
+    for (const s of d.stores) {
+      if (!s.records.length) continue
+      await new Promise((ok, no) => {
+        const tx = db.transaction(s.name, 'readwrite')
+        const os = tx.objectStore(s.name)
+        for (const [k, v] of s.records) s.keyPath != null ? os.put(dec(v)) : os.put(dec(v), k)
+        tx.oncomplete = ok
+        tx.onerror = tx.onabort = () => no(tx.error)
+      })
+    }
+    db.close()
+  }
+})()`
+
+async function migrateToLocalhost() {
+  if (fs.existsSync(MIGRATED_FILE())) return
+  let dump = null
+  ipcMain.handle('nest:migrate-take', () => dump)
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: { preload: path.join(__dirname, 'migrate-preload.cjs'), contextIsolation: true, nodeIntegration: false },
+  })
+  try {
+    await win.loadURL(`http://127.0.0.1:${PORT}${MIGRATE_PATH}`)
+    dump = await win.webContents.executeJavaScript(DUMP_JS)
+    if (Object.keys(dump.ls).length || dump.dbs.length) {
+      await win.loadURL(`http://localhost:${PORT}${MIGRATE_PATH}`)
+      await win.webContents.executeJavaScript(LOAD_JS)
+    }
+    fs.writeFileSync(MIGRATED_FILE(), new Date().toISOString())
+  } catch (e) {
+    console.error('Moving data to localhost failed; will try again next launch', e)
+  } finally {
+    ipcMain.removeHandler('nest:migrate-take')
+    win.destroy()
+  }
+}
 
 // window size/position is remembered between launches; first launch fills the screen
 const BOUNDS_FILE = () => path.join(app.getPath('userData'), 'window.json')
@@ -170,7 +275,9 @@ else {
     if (!url) {
       pickRoot()
       await serve()
-      url = `http://127.0.0.1:${PORT}/`
+      await migrateToLocalhost()
+      // localhost, not 127.0.0.1: some embedded players (video clips) refuse IP-address sites
+      url = `http://localhost:${PORT}/`
     }
     createWindow(url)
     app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow(url))
