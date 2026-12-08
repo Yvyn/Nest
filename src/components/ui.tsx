@@ -69,13 +69,22 @@ export function IconButton({
 export function Logo({ className = 'w-8 h-8' }: { className?: string }) {
   return (
     <svg className={`${className} shrink-0`} viewBox="0 0 512 512" fill="none" aria-hidden="true">
-      <rect x="16" y="16" width="480" height="480" rx="112" fill="#141622" stroke="#3C4161" strokeWidth="14" />
-      <rect x="76" y="76" width="360" height="360" rx="68" fill="#0D0E14" stroke="#2F334D" strokeWidth="10" />
-      <rect x="116" y="116" width="124" height="124" rx="30" fill="#1F2233" stroke="#454B70" strokeWidth="10" />
-      <rect x="272" y="116" width="124" height="124" rx="30" fill="#5E6AD2" stroke="#BDC2FF" strokeWidth="10" />
-      <rect x="314" y="158" width="40" height="40" rx="10" fill="#FDFAFF" />
-      <rect x="116" y="272" width="124" height="124" rx="30" fill="#1F2233" stroke="#454B70" strokeWidth="10" />
-      <rect x="272" y="272" width="124" height="124" rx="30" fill="#1F2233" stroke="#454B70" strokeWidth="10" />
+      <defs>
+        <linearGradient id="nest-logo-bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1A1D2B" />
+          <stop offset="100%" stopColor="#0D0E14" />
+        </linearGradient>
+        <linearGradient id="nest-logo-active" x1="274" y1="88" x2="424" y2="238" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#7B86E8" />
+          <stop offset="100%" stopColor="#5E6AD2" />
+        </linearGradient>
+      </defs>
+      <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#nest-logo-bg)" stroke="#3C4161" strokeWidth="8" />
+      <rect x="88" y="88" width="150" height="150" rx="36" fill="#232638" />
+      <rect x="274" y="88" width="150" height="150" rx="36" fill="url(#nest-logo-active)" />
+      <rect x="325" y="139" width="48" height="48" rx="12" fill="#FDFAFF" fillOpacity="0.95" />
+      <rect x="88" y="274" width="150" height="150" rx="36" fill="#232638" />
+      <rect x="274" y="274" width="150" height="150" rx="36" fill="#232638" />
     </svg>
   )
 }
@@ -145,11 +154,11 @@ export function Dot({ tone }: { tone: 'ok' | 'warn' | 'error' | 'muted' }) {
 export function AppGlyph({ app, size = 72, className = '' }: { app: NestApp; size?: number; className?: string }) {
   return (
     <div
-      className={`relative flex items-center justify-center border border-outline-variant bg-surface-lowest text-primary overflow-hidden ${className}`}
+      className={`relative flex items-center justify-center text-primary overflow-hidden ${app.iconData ? '' : 'border border-outline-variant bg-surface-lowest'} ${className}`}
       style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
     >
       {app.iconData ? (
-        <img src={app.iconData} alt="" className="w-[60%] h-[60%] object-contain" draggable={false} />
+        <img src={app.iconData} alt="" className="w-full h-full object-cover" draggable={false} />
       ) : (
         <Icon name={app.symbol} size={Math.round(size * 0.45)} />
       )}

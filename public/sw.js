@@ -5,7 +5,7 @@
  */
 // NEST may live at the site root (desktop app) or in a folder (e.g. GitHub Pages: /Nest/)
 const BASE = new URL('./', self.location).pathname
-const SHELL_CACHE = 'nest-shell-v1'
+const SHELL_CACHE = 'nest-shell-v2'
 const FONT_CACHE = 'nest-fonts-v1'
 
 self.addEventListener('install', (event) => {
