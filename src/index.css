@@ -5,6 +5,11 @@
 html, body, #root { height: 100%; }
 /* NEST itself never scrolls (its panels do): iOS must not shift the whole page under the status bar */
 html, body { position: fixed; inset: 0; overflow: hidden; }
+/* iPhone home-screen app: the page can come out shorter than the screen, leaving a gap under the bottom bar */
+@media (display-mode: standalone) {
+  html, body { bottom: auto; height: 100vh; }
+  #root { height: 100vh; }
+}
 html { background: #121319; color-scheme: dark; -webkit-text-size-adjust: 100%; }
 body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 
