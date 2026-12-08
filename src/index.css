@@ -3,6 +3,8 @@
 @tailwind utilities;
 
 html, body, #root { height: 100%; }
+/* NEST itself never scrolls (its panels do): iOS must not shift the whole page under the status bar */
+html, body { position: fixed; inset: 0; overflow: hidden; }
 html { background: #121319; color-scheme: dark; -webkit-text-size-adjust: 100%; }
 body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 

@@ -46,6 +46,8 @@ export async function registerServiceWorker(): Promise<boolean> {
     }
     return true
   } catch (e) {
+    // offline: the browser cannot re-check sw.js, but the installed one still runs this page
+    if (navigator.serviceWorker.controller) return true
     console.error('Service worker failed', e)
     return false
   }

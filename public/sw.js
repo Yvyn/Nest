@@ -5,7 +5,7 @@
  */
 // NEST may live at the site root (desktop app) or in a folder (e.g. GitHub Pages: /Nest/)
 const BASE = new URL('./', self.location).pathname
-const SHELL_CACHE = 'nest-shell-v3'
+const SHELL_CACHE = 'nest-shell-v4'
 const FONT_CACHE = 'nest-fonts-v1'
 
 self.addEventListener('install', (event) => {
@@ -120,7 +120,8 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  if (url.pathname === BASE + 'sw.js') return
+  // the service worker itself and the published version: always from the network
+  if (url.pathname === BASE + 'sw.js' || url.pathname === BASE + 'version.json') return
 
   event.respondWith(
     (async () => {
@@ -136,7 +137,7 @@ self.addEventListener('fetch', (event) => {
       }
       // outside NEST's folder (other pages on the same site): leave alone
       if (!url.pathname.startsWith(BASE)) return fetch(req)
-      return shell(req)
+      return shell(req, event)
     })(),
   )
 })
@@ -150,17 +151,19 @@ async function cacheFirst(name, req) {
   return res
 }
 
-// Network first for the NEST shell, so updates arrive; cache when offline.
-async function shell(req) {
+// The NEST shell opens at once from the cache, even with no or a slow connection, and refreshes it
+// in the background; the page reloads itself when a newer version is published (src/lib/selfUpdate.ts).
+async function shell(req, event) {
   const cache = await caches.open(SHELL_CACHE)
-  try {
-    // pages: always ask the server (the browser would otherwise reuse its copy for up to 10 minutes)
-    const res = req.mode === 'navigate' ? await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : await fetch(req)
-    if (res.ok) cache.put(req.mode === 'navigate' ? BASE : req, res.clone())
+  const key = req.mode === 'navigate' ? BASE : req
+  const net = (req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req)).then((res) => {
+    if (res.ok) cache.put(key, res.clone())
     return res
-  } catch (e) {
-    const hit = await cache.match(req.mode === 'navigate' ? BASE : req)
-    if (hit) return hit
-    throw e
+  })
+  const hit = await cache.match(key)
+  if (hit) {
+    event.waitUntil(net.catch(() => {}))
+    return hit
   }
+  return net
 }
