@@ -98,7 +98,7 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
         {sheet && <SyncSheet appId={showTabs ? undefined : app?.id} onClose={() => setSheet(false)} />}
       </main>
 
-      <nav aria-label="Primary navigation" className="shrink-0 border-t border-outline-variant bg-surface pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Primary navigation" className="shrink-0 border-t border-outline-variant bg-surface pb-[max(6px,calc(env(safe-area-inset-bottom)-18px))]">
         <div className="grid grid-cols-4">
           <NavButton icon="home" label="Home" active={!active && !showTabs && !sheet} onClick={() => go(goHome)} />
           <NavButton label="Tabs" active={showTabs && !sheet} onClick={() => (setSheet(false), setView(showTabs ? 'main' : 'tabs'))} badge={appTabs.length} />
