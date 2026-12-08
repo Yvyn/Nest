@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { checkAllUpdates, refreshPending, syncedApps } from './lib/actions'
 import { registerServiceWorker } from './lib/platform'
 import { closeTab, getState, openWebTab } from './lib/store'
-import { checkSelfUpdate } from './lib/selfUpdate'
+import { checkSelfUpdate, watchWebUpdates } from './lib/selfUpdate'
 import { scheduleSync, startSync } from './lib/sync'
 import { Desktop } from './components/Desktop'
 import { Mobile } from './components/Mobile'
@@ -37,6 +37,7 @@ export function App() {
     })
     // desktop app: offer a newer NEST (installed only when the user clicks Update)
     checkSelfUpdate()
+    watchWebUpdates(() => getState().tabs.some((t) => t.type === 'app' || t.type === 'web'))
     const t = setInterval(() => checkSelfUpdate(), 6 * 3600_000)
     return () => clearInterval(t)
   }, [])

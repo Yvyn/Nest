@@ -5,7 +5,7 @@
  */
 // NEST may live at the site root (desktop app) or in a folder (e.g. GitHub Pages: /Nest/)
 const BASE = new URL('./', self.location).pathname
-const SHELL_CACHE = 'nest-shell-v2'
+const SHELL_CACHE = 'nest-shell-v3'
 const FONT_CACHE = 'nest-fonts-v1'
 
 self.addEventListener('install', (event) => {
@@ -154,7 +154,8 @@ async function cacheFirst(name, req) {
 async function shell(req) {
   const cache = await caches.open(SHELL_CACHE)
   try {
-    const res = await fetch(req)
+    // pages: always ask the server (the browser would otherwise reuse its copy for up to 10 minutes)
+    const res = req.mode === 'navigate' ? await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : await fetch(req)
     if (res.ok) cache.put(req.mode === 'navigate' ? BASE : req, res.clone())
     return res
   } catch (e) {

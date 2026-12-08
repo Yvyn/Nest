@@ -22,6 +22,7 @@ function versionFile(): Plugin {
   const shell = shellHash()
   return {
     name: 'nest-version',
+    config: () => ({ define: { __NEST_VERSION__: JSON.stringify(version) } }),
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version, built, shell }) })
     },

@@ -37,3 +37,28 @@ export const updateDismissed = (v?: { built: string }) => !!v && localStorage.ge
 export function dismissUpdate(v?: { built: string }) {
   if (v) localStorage.setItem(DISMISSED, v.built)
 }
+
+/**
+ * Web NEST (phone, browser): a newer NEST is published → reload into it, but only when no app is open,
+ * so nothing in use is interrupted. Checked whenever NEST comes back to the front.
+ */
+export function watchWebUpdates(hasOpenApps: () => boolean) {
+  if (window.nestDesktop || import.meta.env.DEV || __NEST_VERSION__ === 'dev') return
+  let waiting = false
+  const check = async () => {
+    if (document.visibilityState !== 'visible') return
+    try {
+      if (!waiting) {
+        const res = await fetch(import.meta.env.BASE_URL + 'version.json', { cache: 'no-store' })
+        if (!res.ok) return
+        waiting = ((await res.json()) as { version?: string }).version !== __NEST_VERSION__
+      }
+      if (waiting && !hasOpenApps()) location.reload()
+    } catch {
+      /* offline */
+    }
+  }
+  document.addEventListener('visibilitychange', check)
+  setInterval(check, 30 * 60_000)
+  check()
+}
