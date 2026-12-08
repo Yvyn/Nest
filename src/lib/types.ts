@@ -37,7 +37,18 @@ export interface NestApp {
   installedSha?: string
   updateAvailable?: string
   lastUpdateCheck?: number
-  sync: { enabled: boolean; repo?: RepoRef; remoteSha?: string; lastSyncAt?: number }
+  /** local apps: id of the code version, so other devices know when to fetch it from the sync repo */
+  codeId?: string
+  sync: {
+    enabled: boolean
+    /** old per-app data repo (before the shared sync repo); no longer used */
+    repo?: RepoRef
+    /** blob sha of apps/<id>/data.json in the sync repo at the last sync */
+    remoteSha?: string
+    lastSyncAt?: number
+    /** when this device's data first differed from the last sync */
+    dirtyAt?: number
+  }
   addedAt: number
 }
 
@@ -65,7 +76,19 @@ export interface NestState {
   home: string[]
   token: string
   tokenLogin?: string
+  /** the one private repo that keeps apps, folders and app data the same on every device */
+  cloud?: Cloud
   tabs: Tab[]
   /** key of the active tab, or null for the launcher */
   active: string | null
+}
+
+export interface Cloud {
+  repo: RepoRef
+  branch: string
+  /** commit this device last synced with */
+  head?: string
+  lastAt?: number
+  /** false until the first sync on this device finished (the repo's data wins then) */
+  joined: boolean
 }

@@ -8,8 +8,6 @@ import {
 } from './store'
 import type { NestApp, RepoRef } from './types'
 
-const DATA_FILE = 'nest-data.json'
-
 const SYMBOLS: [RegExp, string][] = [
   [/note|md|markdown|vault|doc|write/i, 'description'],
   [/draw|sketch|paint|excali|canvas/i, 'draw'],
@@ -37,7 +35,7 @@ function newApp(partial: Partial<NestApp> & Pick<NestApp, 'name' | 'kind'>): Nes
     id: slug(partial.name) + '-' + uid().slice(0, 4),
     symbol: symbolFor(partial.name, partial.kind),
     channel: 'release',
-    sync: { enabled: false },
+    sync: { enabled: partial.kind !== 'web' && !!getState().cloud },
     addedAt: Date.now(),
     ...partial,
   }
@@ -92,7 +90,8 @@ export async function addGithub(p: GithubPreview, onProgress?: (d: number, t: nu
 }
 
 export async function addLocal(b: LocalBundle) {
-  const app = newApp({ name: b.name, kind: 'local', iconData: findIcon(b.files), version: 'local' })
+  const codeId = uid()
+  const app = newApp({ name: b.name, kind: 'local', iconData: findIcon(b.files), version: 'local', codeId, installedSha: codeId })
   await writeAppFiles(app.id, b.files)
   addApp(app)
   return app
@@ -130,8 +129,8 @@ export function reloadApp(appId: string) {
 }
 
 /** Install the newest code from the release channel or the branch channel. */
-export function updateCode(appId: string, channel: NestApp['channel']) {
-  return withBusy(appId, 'Updating…', async () => {
+export function updateCode(appId: string, channel: NestApp['channel'], opts: { quiet?: boolean } = {}) {
+  return withBusy(appId, opts.quiet ? 'Installing…' : 'Updating…', async () => {
     const app = getState().apps[appId]
     const g = app?.github
     if (!g) return
@@ -154,7 +153,7 @@ export function updateCode(appId: string, channel: NestApp['channel']) {
       github: { ...g, root: snap.root, pinnedBranch: snap.pinnedBranch, latestSha: snap.sha, framework: snap.framework, latestRelease: isTag ? ref : g.latestRelease },
     })
     reloadApp(appId)
-    toast(`${app.name} updated to ${isTag ? ref : short(snap.sha)}. Your data is untouched.`, 'ok')
+    if (!opts.quiet) toast(`${app.name} updated to ${isTag ? ref : short(snap.sha)}. Your data is untouched.`, 'ok')
   })
 }
 
@@ -191,7 +190,8 @@ export async function checkAllUpdates() {
 
 export async function replaceLocalFiles(appId: string, b: LocalBundle) {
   await writeAppFiles(appId, b.files)
-  updateApp(appId, { iconData: findIcon(b.files) ?? getState().apps[appId].iconData })
+  const codeId = uid()
+  updateApp(appId, { iconData: findIcon(b.files) ?? getState().apps[appId].iconData, codeId, installedSha: codeId })
   reloadApp(appId)
   toast('Code replaced. Your data is untouched.', 'ok')
 }
@@ -207,9 +207,9 @@ export async function removeApp(appId: string) {
   data.forgetSynced(appId)
 }
 
-// ---------- data sync ----------
+// ---------- data sync (the engine is in sync.ts) ----------
 
-async function suspended<T>(appId: string, fn: () => Promise<T>) {
+export async function suspended<T>(appId: string, fn: () => Promise<T>) {
   setLive((l) => ({ ...l, suspended: { ...l.suspended, [appId]: true } }))
   await new Promise((r) => setTimeout(r, 100)) // let the iframe unload and close its DB connections
   try {
@@ -219,132 +219,23 @@ async function suspended<T>(appId: string, fn: () => Promise<T>) {
   }
 }
 
+/** The app's data goes to the sync repo: sync is on and the app keeps its data in NEST (not a web page). */
+export const isSynced = (app: NestApp) => app.kind !== 'web' && app.sync.enabled && !!getState().cloud
+
+export const syncedApps = () => Object.values(getState().apps).filter(isSynced)
+
 export async function refreshPending(appId: string) {
   const app = getState().apps[appId]
-  if (!app || app.kind === 'web' || !app.sync.enabled || !app.sync.repo) {
+  if (!app || !isSynced(app)) {
     if (getLive().pending[appId]) setLive((l) => ({ ...l, pending: { ...l.pending, [appId]: 0 } }))
     return
   }
   try {
     const n = await data.countPending(appId, app.name)
     if (getLive().pending[appId] !== n) setLive((l) => ({ ...l, pending: { ...l.pending, [appId]: n } }))
+    const a = getState().apps[appId]
+    if (a && !!n !== !!a.sync.dirtyAt) updateApp(appId, { sync: { ...a.sync, dirtyAt: n ? Date.now() : undefined } })
   } catch {
     /* data busy */
   }
-}
-
-export const syncedApps = () =>
-  Object.values(getState().apps).filter((a) => a.kind !== 'web' && a.sync.enabled && a.sync.repo)
-
-export function push(appId: string, opts: { force?: boolean } = {}) {
-  return withBusy(appId, 'Pushing…', async () => {
-    const app = getState().apps[appId]
-    const repo = app.sync.repo
-    if (!app.sync.enabled || !repo) throw new Error(`${app.name}: data sync is off`)
-    const remote = await gh.readFile(repo, DATA_FILE)
-    if (remote && app.sync.remoteSha && remote.sha !== app.sync.remoteSha && !opts.force) {
-      if (!confirm(`${app.name}: the data in the repo changed on another device since your last sync. Overwrite it with this device's data?`)) return
-    }
-    const snap = await data.snapshot(appId, app.name)
-    const sha = await gh.writeFile(repo, DATA_FILE, JSON.stringify(snap, null, 1), `NEST: push ${app.name} data`, remote?.sha)
-    data.markSynced(appId, snap)
-    updateApp(appId, { sync: { ...app.sync, remoteSha: sha, lastSyncAt: Date.now() } })
-    await refreshPending(appId)
-    toast(`${app.name}: data pushed`, 'ok')
-  })
-}
-
-export function pull(appId: string, opts: { force?: boolean } = {}) {
-  return withBusy(appId, 'Pulling…', async () => {
-    const app = getState().apps[appId]
-    const repo = app.sync.repo
-    if (!app.sync.enabled || !repo) throw new Error(`${app.name}: data sync is off`)
-    const remote = await gh.readFile(repo, DATA_FILE)
-    if (!remote) {
-      toast(`${app.name}: the repo has no data yet. Push first.`, 'info')
-      return
-    }
-    if (remote.sha === app.sync.remoteSha && !getLive().pending[appId]) {
-      toast(`${app.name}: already up to date`, 'info')
-      return
-    }
-    const pending = getLive().pending[appId] ?? 0
-    if (pending && !opts.force && !confirm(`${app.name}: ${pending} local change(s) not pushed yet will be replaced by the repo's data. Continue?`)) return
-    let snap: data.DataSnapshot
-    try {
-      snap = JSON.parse(remote.text)
-    } catch {
-      throw new Error(`${DATA_FILE} in the repo is not valid`)
-    }
-    await suspended(appId, () => data.restore(appId, snap))
-    data.markSynced(appId, snap)
-    updateApp(appId, { sync: { ...app.sync, remoteSha: remote.sha, lastSyncAt: Date.now() } })
-    await refreshPending(appId)
-    toast(`${app.name}: data pulled`, 'ok')
-  })
-}
-
-export async function pushAll() {
-  const apps = syncedApps()
-  if (!apps.length) return toast('No apps have data sync turned on', 'info')
-  for (const a of apps) await push(a.id)
-}
-export async function pullAll() {
-  const apps = syncedApps()
-  if (!apps.length) return toast('No apps have data sync turned on', 'info')
-  for (const a of apps) await pull(a.id)
-}
-
-/** Create a new private repo for the app's data and push the current data into it. */
-export function createDataRepo(appId: string) {
-  return withBusy(appId, 'Creating repo…', async () => {
-    if (!getState().token) throw new Error('Add a GitHub token in Global Settings first')
-    const app = getState().apps[appId]
-    const base = `nest-data-${slug(app.name)}`
-    let info
-    for (let i = 0; i < 5 && !info; i++) {
-      try {
-        info = await gh.createPrivateRepo(i ? `${base}-${i + 1}` : base, `NEST data for ${app.name}`)
-      } catch (e) {
-        if (!(e instanceof gh.GithubError && e.status === 422)) throw e
-      }
-    }
-    if (!info) throw new Error('Could not pick a free repo name')
-    updateApp(appId, { sync: { enabled: true, repo: { owner: info.owner.login, repo: info.name } } })
-    data.forgetSynced(appId)
-    toast(`Created private repo ${info.full_name}`, 'ok')
-    return true
-  }).then(async (ok) => {
-    if (ok) await push(appId, { force: true })
-  })
-}
-
-/** Link an existing repo. If it already has data, offer to pull it (e.g. second device). */
-export function linkDataRepo(appId: string, url: string) {
-  return withBusy(appId, 'Linking…', async () => {
-    const r = gh.parseRepoUrl(url)
-    if (!r) throw new Error('This is not a GitHub repository link')
-    const info = await gh.getRepo(r)
-    if (!info.private && !confirm(`${info.full_name} is PUBLIC. Anyone could read this app's data. Link it anyway?`)) return
-    const app = getState().apps[appId]
-    updateApp(appId, { sync: { enabled: true, repo: { owner: info.owner.login, repo: info.name } } })
-    data.forgetSynced(appId)
-    const remote = await gh.readFile(r, DATA_FILE)
-    toast(`Linked ${info.full_name}`, 'ok')
-    return { app, hasData: !!remote }
-  }).then(async (res) => {
-    if (!res) return
-    if (res.hasData) {
-      if (confirm('The repo already has data. Pull it to this device now? (Your local data for this app will be replaced.)'))
-        await pull(appId, { force: true })
-    } else await push(appId, { force: true })
-  })
-}
-
-export function unlinkDataRepo(appId: string) {
-  const app = getState().apps[appId]
-  updateApp(appId, { sync: { enabled: false } })
-  data.forgetSynced(appId)
-  setLive((l) => ({ ...l, pending: { ...l.pending, [appId]: 0 } }))
-  toast(`${app.name}: data now stays on this device only`, 'info')
 }

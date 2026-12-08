@@ -83,14 +83,14 @@ export async function branchSha(r: RepoRef, branch: string): Promise<string | un
   }
 }
 
-interface TreeEntry {
+export interface TreeEntry {
   path: string
   type: 'blob' | 'tree' | 'commit'
   sha: string
   size?: number
 }
 
-async function tree(r: RepoRef, ref: string) {
+export async function tree(r: RepoRef, ref: string) {
   const t = await gh<{ tree: TreeEntry[]; truncated: boolean }>(
     `/repos/${r.owner}/${r.repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
   )
@@ -266,4 +266,60 @@ export async function createPrivateRepo(name: string, description: string) {
 export async function verifyToken(token: string) {
   const u = await gh<{ login: string }>('/user', {}, token)
   return u.login
+}
+
+// ---------- git data API (the sync repo: many files in one commit) ----------
+
+export function bytesToB64(bytes: Uint8Array) {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+
+/** Commit sha the branch points at, or undefined when the repo has no commits yet. */
+export async function headSha(r: RepoRef, branch: string): Promise<string | undefined> {
+  try {
+    const ref = await gh<{ object: { sha: string } }>(`/repos/${r.owner}/${r.repo}/git/ref/heads/${encodeURIComponent(branch)}`)
+    return ref.object.sha
+  } catch (e) {
+    if (e instanceof GithubError && (e.status === 404 || e.status === 409)) return undefined
+    throw e
+  }
+}
+
+export async function readBlob(r: RepoRef, sha: string) {
+  const b = await gh<{ content: string }>(`/repos/${r.owner}/${r.repo}/git/blobs/${sha}`)
+  return b64ToBytes(b.content)
+}
+
+/** A file to write (bytes) or delete (null). */
+export interface Change {
+  path: string
+  bytes: Uint8Array | null
+}
+
+/** Write and delete files in one commit on top of `parent`. Fails with status 422 if the branch moved meanwhile. */
+export async function commitFiles(r: RepoRef, branch: string, parent: string, changes: Change[], message: string) {
+  const base = `/repos/${r.owner}/${r.repo}/git`
+  const shas = new Map<string, string>()
+  const queue = changes.filter((c) => c.bytes)
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let c = queue.shift(); c; c = queue.shift()) {
+        const b = await gh<{ sha: string }>(`${base}/blobs`, { method: 'POST', body: JSON.stringify({ content: bytesToB64(c.bytes!), encoding: 'base64' }) })
+        shas.set(c.path, b.sha)
+      }
+    }),
+  )
+  const parentCommit = await gh<{ tree: { sha: string } }>(`${base}/commits/${parent}`)
+  const t = await gh<{ sha: string }>(`${base}/trees`, {
+    method: 'POST',
+    body: JSON.stringify({
+      base_tree: parentCommit.tree.sha,
+      tree: changes.map((c) => ({ path: c.path, mode: '100644', type: 'blob', sha: c.bytes ? shas.get(c.path) : null })),
+    }),
+  })
+  const commit = await gh<{ sha: string }>(`${base}/commits`, { method: 'POST', body: JSON.stringify({ message, tree: t.sha, parents: [parent] }) })
+  await gh(`${base}/refs/heads/${encodeURIComponent(branch)}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) })
+  return { commit: commit.sha, blobs: shas }
 }

@@ -27,6 +27,8 @@ export interface Live {
   suspended: Record<string, boolean>
   toast?: { text: string; tone: 'ok' | 'error' | 'info'; at: number }
   /** desktop app: NEST's own version and whether a newer one is published */
+  /** device sync: what it is doing now */
+  cloud?: { syncing: boolean; error?: string }
   self?: { current?: NestVersion | null; latest?: NestVersion; available: boolean; checking?: boolean; installing?: boolean }
 }
 
@@ -52,7 +54,7 @@ export function setLive(fn: (l: Live) => Live) {
   emit()
 }
 
-const subscribe = (f: () => void) => {
+export const subscribe = (f: () => void) => {
   subs.add(f)
   return () => subs.delete(f)
 }

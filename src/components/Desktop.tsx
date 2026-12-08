@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { pull, pullAll, push, pushAll, syncedApps } from '../lib/actions'
+import { isSynced } from '../lib/actions'
+import { SyncButton } from './SyncButton'
 import { isMac } from '../lib/platform'
 import { activate, closeTab, goHome, newTab, openTab, useLive, useNest } from '../lib/store'
 import type { Tab } from '../lib/types'
@@ -100,13 +101,9 @@ type Insets = { edgeLeft: string; paddingLeft: string; paddingRight: string }
 
 function TabStrip({ active, insets }: { active?: Tab; insets: Insets }) {
   const s = useNest()
-  const live = useLive()
   const appId = active && 'appId' in active ? active.appId : undefined
   const app = appId ? s.apps[appId] : undefined
-  const appSynced = app && app.kind !== 'web' && app.sync.enabled && app.sync.repo
-  const pending = appId ? live.pending[appId] ?? 0 : 0
-  const synced = syncedApps()
-  const allPending = synced.reduce((n, a) => n + (live.pending[a.id] ?? 0), 0)
+  const appSynced = app && isSynced(app)
   const isAppView = active?.type === 'app' || active?.type === 'web'
   const frameId = isAppView ? active.key : undefined
   const onSettingsPage = active?.type === 'global' || active?.type === 'add'
@@ -134,26 +131,7 @@ function TabStrip({ active, insets }: { active?: Tab; insets: Insets }) {
       </div>
 
       <div className={`flex items-center gap-g-sm shrink-0 ${noDrag}`}>
-        {appSynced && (
-          <>
-            <Button size="sm" icon="cloud_download" onClick={() => pull(app.id)} disabled={!!live.busy[app.id]}>
-              Pull
-            </Button>
-            <Button size="sm" icon="cloud_upload" variant={pending ? 'warn' : 'secondary'} onClick={() => push(app.id)} disabled={!!live.busy[app.id]}>
-              Push{pending ? ` (${pending})` : ''}
-            </Button>
-          </>
-        )}
-        {onSettingsPage && synced.length > 0 && (
-          <>
-            <Button size="sm" icon="cloud_download" onClick={() => pullAll()}>
-              Pull All
-            </Button>
-            <Button size="sm" icon="cloud_upload" variant={allPending ? 'warn' : 'secondary'} onClick={() => pushAll()}>
-              Push All{allPending ? ` (${allPending})` : ''}
-            </Button>
-          </>
-        )}
+        {(appSynced || onSettingsPage) && <SyncButton />}
         {app ? (
           <IconButton icon="tune" label="App Settings" active={active?.type === 'appSettings'} onClick={() => openTab({ type: 'appSettings', appId: app.id })} />
         ) : (
@@ -230,9 +208,6 @@ function CommandBar({
   query, setQuery, inputRef, insets,
 }: { query: string; setQuery: (q: string) => void; inputRef: React.RefObject<HTMLInputElement | null>; insets: Insets }) {
   const s = useNest()
-  const live = useLive()
-  const synced = syncedApps()
-  const pending = synced.reduce((n, a) => n + (live.pending[a.id] ?? 0), 0)
 
   return (
     <div
@@ -275,13 +250,7 @@ function CommandBar({
         </kbd>
       </form>
       <div className={`flex items-center gap-g-sm shrink-0 ${noDrag}`}>
-        {synced.length > 0 && (
-          <div className="hidden lg:flex items-center gap-g-xs px-g-md h-9 rounded border border-outline-variant bg-surface-low">
-            <Dot tone={pending ? 'warn' : 'ok'} />
-            <span className="text-label-md text-on-surface-variant">Data Cloud:</span>
-            <span className="font-mono text-mono-xs text-on-surface tabular-nums">{pending ? `${pending} pending` : 'synced'}</span>
-          </div>
-        )}
+        <SyncButton />
         <Button variant="primary" icon="add" onClick={() => openTab({ type: 'add' })}>
           Add App
         </Button>

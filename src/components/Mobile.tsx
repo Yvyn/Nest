@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { pull, pullAll, push, pushAll, syncedApps } from '../lib/actions'
+import { isSynced, syncedApps } from '../lib/actions'
+import { syncNow } from '../lib/sync'
 import { activate, closeTab, goHome, openTab, useLive, useNest } from '../lib/store'
 import type { Tab } from '../lib/types'
 import { AppFrames, navigate } from './AppFrames'
 import { TabPage } from './Desktop'
 import { Launcher } from './Launcher'
-import { Button, Icon, IconButton, Logo, Spinner } from './ui'
+import { Button, Icon, IconButton, Logo, Spinner, timeAgo } from './ui'
 
 const SAFE_TOP = 'pt-[env(safe-area-inset-top)]'
 
@@ -142,11 +143,8 @@ function SyncSheet({ appId, onClose }: { appId?: string; onClose: () => void }) 
   const s = useNest()
   const live = useLive()
   const app = appId ? s.apps[appId] : undefined
-  const appSynced = !!(app && app.kind !== 'web' && app.sync.enabled && app.sync.repo)
-  const synced = syncedApps()
-  const pending = appSynced ? live.pending[app!.id] ?? 0 : synced.reduce((n, a) => n + (live.pending[a.id] ?? 0), 0)
-  const busy = appSynced ? live.busy[app!.id] : synced.find((a) => live.busy[a.id]) && 'Syncing…'
-  const none = !appSynced && synced.length === 0
+  const pending = syncedApps().reduce((n, a) => n + (live.pending[a.id] ?? 0), 0)
+  const busy = live.cloud?.syncing ? 'Syncing…' : undefined
 
   const act = (fn: () => unknown) => {
     onClose()
@@ -158,26 +156,27 @@ function SyncSheet({ appId, onClose }: { appId?: string; onClose: () => void }) 
       <div className="absolute left-0 right-0 bottom-0 z-40 px-g-lg pb-g-lg">
         <div className="rounded-lg border border-outline-variant bg-surface-low p-g-lg flex flex-col gap-g-md shadow-2xl">
           <div className="flex items-center justify-between">
-            <span className="font-headline text-[20px] leading-[26px] font-semibold text-on-surface">Data Cloud Sync</span>
+            <span className="font-headline text-[20px] leading-[26px] font-semibold text-on-surface">Sync Devices</span>
             <button type="button" aria-label="Close sync menu" onClick={onClose} className="text-on-surface-variant">
               <Icon name="close" size={22} />
             </button>
           </div>
-          {none ? (
-            <p className="text-body-md text-on-surface-variant">
-              {app ? `${app.name} keeps its data on this device. Turn on Data Sync in its settings.` : 'No apps sync their data yet. Turn it on in an app’s settings.'}
-            </p>
+          {!s.cloud ? (
+            <p className="text-body-md text-on-surface-variant">Sync is off. Turn it on in Settings to keep your apps and their data the same on all devices.</p>
           ) : (
             <>
-              <SheetRow icon="cloud_download" label="Pull Data" note="From repo" disabled={!!busy} onClick={() => act(() => (appSynced ? pull(app!.id) : pullAll()))} />
               <SheetRow
-                icon="cloud_upload"
-                label={`Push Changes${pending ? ` (${pending})` : ''}`}
-                note="Confirm"
+                icon="sync"
+                label={`Sync Now${pending ? ` (${pending})` : ''}`}
+                note={timeAgo(s.cloud.lastAt)}
                 warn={pending > 0}
                 disabled={!!busy}
-                onClick={() => act(() => (appSynced ? push(app!.id) : pushAll()))}
+                onClick={() => act(() => syncNow(true))}
               />
+              {app && app.kind !== 'web' && !isSynced(app) && (
+                <p className="text-body-sm text-on-surface-variant">{app.name} keeps its data on this device. Turn on Data Sync in its settings.</p>
+              )}
+              {live.cloud?.error && !busy && <p className="text-body-sm text-error">{live.cloud.error}</p>}
               {busy && (
                 <div className="flex items-center gap-g-sm text-body-sm text-on-surface-variant">
                   <Spinner size={14} /> {busy}
@@ -219,7 +218,7 @@ function TabsOverview({ onPick, onHome }: { onPick: (key: string) => void; onHom
         const pending = app && t.type === 'app' ? live.pending[app.id] ?? 0 : 0
         const title = t.type === 'app' ? app?.name : t.type === 'appSettings' ? 'App Settings' : t.type === 'add' ? 'Add App' : 'Settings'
         const icon = t.type === 'app' ? app?.symbol ?? 'apps' : 'tune'
-        const synced = app && app.kind !== 'web' && app.sync.enabled && app.sync.repo
+        const synced = app && isSynced(app)
         const status = pending ? (
           <span className="text-warning">{pending} pending</span>
         ) : synced ? (

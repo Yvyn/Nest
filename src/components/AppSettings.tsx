@@ -1,14 +1,15 @@
 import { isDesktopApp, isIOS } from '../lib/platform'
 import { useEffect, useRef, useState } from 'react'
 import {
-  checkUpdate, createDataRepo, linkDataRepo, normalizeUrl, previewGithub, pull, push, refreshPending, reloadApp,
-  removeApp, replaceLocalFiles, unlinkDataRepo, updateCode, type GithubPreview,
+  checkUpdate, isSynced, normalizeUrl, previewGithub, refreshPending, reloadApp,
+  removeApp, replaceLocalFiles, updateCode, type GithubPreview,
 } from '../lib/actions'
 import { repoUrl } from '../lib/github'
 import { fromFiles } from '../lib/importers'
-import { closeTab, folderOf, getState, moveApp, toast, updateApp, useLive, useNest, withBusy } from '../lib/store'
+import { closeTab, folderOf, getState, moveApp, openTab, toast, updateApp, useLive, useNest, withBusy } from '../lib/store'
+import { SyncButton } from './SyncButton'
 import type { Channel, NestApp } from '../lib/types'
-import { AppGlyph, Button, Card, Dot, Icon, Label, PageTitle, Pill, Spinner, Tag, Toggle, inputCls, timeAgo } from './ui'
+import { AppGlyph, Button, Card, Dot, Label, PageTitle, Pill, Spinner, Tag, Toggle, inputCls, timeAgo } from './ui'
 
 export function AppSettings({ tabKey, appId, mobile }: { tabKey: string; appId: string; mobile: boolean }) {
   const s = useNest()
@@ -31,7 +32,6 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
   const [newFolder, setNewFolder] = useState('')
   const [repoInput, setRepoInput] = useState(app.github ? repoUrl(app.github) : '')
   const [newRepo, setNewRepo] = useState<GithubPreview | null>(null)
-  const [linkUrl, setLinkUrl] = useState('')
   const [checking, setChecking] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
@@ -91,7 +91,7 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
   }
 
   const remove = async () => {
-    const extra = app.sync.repo ? ` The data repo ${app.sync.repo.owner}/${app.sync.repo.repo} on GitHub stays.` : ''
+    const extra = s.cloud ? ' It will also be removed from your other devices and from the sync repo.' : ''
     if (!confirm(`Remove ${app.name}? Its code and the data on this device will be deleted.${extra}`)) return
     await removeApp(app.id)
     toast(`${app.name} removed`, 'info')
@@ -232,61 +232,37 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
       {app.kind !== 'web' && (
         <Card
           mobile={mobile}
-          title={`${num()}${mobile ? 'Data Sync' : 'Data Sync (Private Repo)'}`}
-          sub={mobile ? 'Optional — stays local if unset' : 'Create a dedicated private repo or link an existing one. If neither is set, user data stays local on this device.'}
+          title={`${num()}Data Sync`}
+          sub={
+            s.cloud
+              ? `Keep this app's data the same on all your devices (repo ${s.cloud.repo.owner}/${s.cloud.repo.repo}). Off: the data stays on this device only.`
+              : 'Turn on sync in Global Settings to keep this app’s data the same on all your devices.'
+          }
           aside={
             <Toggle
               label="Data sync"
-              on={!!app.sync.enabled && !!app.sync.repo}
+              on={isSynced(app)}
               onChange={(on) => {
-                if (!app.sync.repo) return toast(on ? 'Create or link a private repo below first' : 'Data sync is off', 'info')
-                updateApp(app.id, { sync: { ...app.sync, enabled: on } })
+                if (!s.cloud) return toast('Turn on sync in Global Settings first', 'info')
+                updateApp(app.id, { sync: { ...app.sync, enabled: on, remoteSha: on ? app.sync.remoteSha : undefined } })
                 setTimeout(() => refreshPending(app.id))
               }}
             />
           }
         >
-          {app.sync.repo ? (
-            <>
-              <div className="flex flex-wrap items-center gap-g-md p-g-md rounded border border-outline-variant bg-surface-lowest">
-                <Icon name="lock" className="text-primary" />
-                <div className="min-w-0 flex-1">
-                  <a className="font-mono text-mono-sm text-on-surface hover:underline break-all" href={repoUrl(app.sync.repo)} target="_blank" rel="noreferrer">
-                    {app.sync.repo.owner}/{app.sync.repo.repo}
-                  </a>
-                  <div className="flex items-center gap-g-xs text-body-sm text-on-surface-variant mt-g-xs">
-                    <Dot tone={!app.sync.enabled ? 'muted' : pending ? 'warn' : 'ok'} />
-                    {!app.sync.enabled ? 'Paused — data stays local' : pending ? `${pending} local change(s) not pushed` : 'In sync'} • {timeAgo(app.sync.lastSyncAt)}
-                  </div>
-                </div>
-                <Button size="sm" variant="ghost" icon="link_off" onClick={() => confirm('Stop syncing with this repo? The repo itself stays on GitHub.') && unlinkDataRepo(app.id)}>
-                  Unlink
-                </Button>
-              </div>
-              <div className="grid grid-cols-2 gap-g-sm md:flex">
-                <Button size={size} icon="cloud_download" onClick={() => pull(app.id)} disabled={!!busy || !app.sync.enabled}>
-                  Pull Data
-                </Button>
-                <Button size={size} icon="cloud_upload" variant={pending ? 'warn' : 'secondary'} onClick={() => push(app.id)} disabled={!!busy || !app.sync.enabled}>
-                  Push{pending ? ` (${pending})` : ''}
-                </Button>
-              </div>
-            </>
+          {s.cloud ? (
+            <div className="flex flex-wrap items-center justify-between gap-g-md">
+              <span className="flex items-center gap-g-xs text-body-sm text-on-surface-variant">
+                <Dot tone={!isSynced(app) ? 'muted' : pending ? 'warn' : 'ok'} />
+                {!isSynced(app) ? 'Off: data stays on this device' : pending ? `${pending} change(s) waiting to sync` : 'In sync'}
+                {isSynced(app) && <> • {timeAgo(app.sync.lastSyncAt)}</>}
+              </span>
+              {isSynced(app) && <SyncButton size={size} label="Sync Now" />}
+            </div>
           ) : (
-            <>
-              <div className={row}>
-                <Button size={size} full={mobile} variant="primary" icon="add_circle" onClick={() => createDataRepo(app.id)} disabled={!!busy || !s.token}>
-                  Create Private Repo
-                </Button>
-                <div className="flex gap-g-sm flex-1">
-                  <input className={input} placeholder="https://github.com/you/nest-data-app" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} autoCapitalize="off" aria-label="Existing data repo URL" />
-                  <Button size={size} onClick={() => linkDataRepo(app.id, linkUrl)} disabled={!!busy || !linkUrl}>
-                    Link
-                  </Button>
-                </div>
-              </div>
-              {!s.token && <p className="text-body-sm text-warning">Add a GitHub token in Global Settings to create or link a data repo.</p>}
-            </>
+            <Button size={size} full={mobile} icon="settings" onClick={() => openTab({ type: 'global' })}>
+              Open Global Settings
+            </Button>
           )}
         </Card>
       )}

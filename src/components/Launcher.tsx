@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { pullAll, pushAll, syncedApps } from '../lib/actions'
 import { isDesktopApp, isIOS, isStandalone } from '../lib/platform'
 import { dropOn, folderOf, getState, moveApp, openTab, renameFolder, useLive, useNest } from '../lib/store'
 import type { Folder, NestApp } from '../lib/types'
@@ -61,7 +60,6 @@ export function Launcher({ mobile, query }: { mobile: boolean; query: string }) 
               </span>
             )}
           </div>
-          {!mobile && total > 0 && <SyncAllButtons />}
         </div>
 
         {total === 0 ? (
@@ -80,29 +78,9 @@ export function Launcher({ mobile, query }: { mobile: boolean; query: string }) 
           </div>
         )}
 
-        {mobile && total > 0 && (
-          <div className="border-t border-outline-variant pt-g-lg">
-            <SyncAllButtons mobile />
-          </div>
-        )}
       </section>
 
       <InstallCard mobile={mobile} />
-    </div>
-  )
-}
-
-function SyncAllButtons({ mobile }: { mobile?: boolean }) {
-  const live = useLive()
-  const pending = syncedApps().reduce((n, a) => n + (live.pending[a.id] ?? 0), 0)
-  return (
-    <div className={mobile ? 'grid grid-cols-2 gap-g-sm' : 'flex items-center gap-g-sm'}>
-      <Button size={mobile ? 'lg' : 'sm'} icon="cloud_download" onClick={() => pullAll()}>
-        Pull All Data
-      </Button>
-      <Button size={mobile ? 'lg' : 'sm'} variant={pending ? 'warn' : 'secondary'} icon="cloud_upload" onClick={() => pushAll()}>
-        Push All Data{pending ? ` (${pending})` : ''}
-      </Button>
     </div>
   )
 }

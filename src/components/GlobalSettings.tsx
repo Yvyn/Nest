@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { pullAll, pushAll, syncedApps } from '../lib/actions'
-import { verifyToken } from '../lib/github'
+import { syncedApps } from '../lib/actions'
+import { repoUrl, verifyToken } from '../lib/github'
+import { connectSync, disconnectSync } from '../lib/sync'
+import { SyncButton } from './SyncButton'
 import { setState, toast, useLive, useNest } from '../lib/store'
 import { checkSelfUpdate, installSelfUpdate, versionLabel } from '../lib/selfUpdate'
 import { Button, Card, Icon, PageTitle, Pill, Spinner, inputCls, timeAgo } from './ui'
@@ -11,14 +13,24 @@ export function GlobalSettings({ mobile }: { mobile: boolean }) {
   const [token, setToken] = useState(s.token)
   const [show, setShow] = useState(false)
   const [checking, setChecking] = useState(false)
+  const [connecting, setConnecting] = useState(false)
   const size = mobile ? 'lg' : 'md'
 
   const apps = Object.values(s.apps).filter((a) => a.kind !== 'web')
   const synced = syncedApps()
   const local = apps.length - synced.length
   const pending = synced.reduce((n, a) => n + (live.pending[a.id] ?? 0), 0)
-  const last = Math.max(0, ...synced.map((a) => a.sync.lastSyncAt ?? 0)) || undefined
-  const busy = synced.some((a) => live.busy[a.id])
+
+  const connect = async () => {
+    setConnecting(true)
+    try {
+      await connectSync()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error')
+    } finally {
+      setConnecting(false)
+    }
+  }
 
   const verify = async () => {
     setChecking(true)
@@ -34,16 +46,23 @@ export function GlobalSettings({ mobile }: { mobile: boolean }) {
     }
   }
 
-  const pendingPill =
-    pending > 0 ? (
-      <Pill tone="warn" dot mono>
-        {pending} {mobile ? 'pending' : 'pending changes'}
-      </Pill>
-    ) : synced.length > 0 ? (
-      <Pill tone="ok" dot>
-        All synced
-      </Pill>
-    ) : null
+  const syncPill = !s.cloud ? (
+    <Pill>Off</Pill>
+  ) : live.cloud?.syncing ? (
+    <Pill dot>Syncing</Pill>
+  ) : live.cloud?.error ? (
+    <Pill tone="warn" dot>
+      Not synced
+    </Pill>
+  ) : pending > 0 ? (
+    <Pill tone="warn" dot mono>
+      {pending} {mobile ? 'pending' : 'waiting to sync'}
+    </Pill>
+  ) : (
+    <Pill tone="ok" dot>
+      In sync
+    </Pill>
+  )
 
   const tokenPill = s.tokenLogin ? (
     <Pill tone="ok" dot>
@@ -59,39 +78,56 @@ export function GlobalSettings({ mobile }: { mobile: boolean }) {
 
   return (
     <div className={`w-full mx-auto flex flex-col ${mobile ? 'gap-g-lg' : 'max-w-[772px] gap-g-lg'}`}>
-      {!mobile && <PageTitle title="Global Settings" sub="Manage your GitHub access token and sync enabled apps." />}
+      {!mobile && <PageTitle title="Global Settings" sub="Manage your GitHub access token and sync between devices." />}
 
       <Card
         mobile={mobile}
-        title="App Data Sync"
-        aside={pendingPill}
-        sub={
-          mobile
-            ? 'Each app can create or link its own private repo in App Settings. Unlinked apps stay local-only.'
-            : 'Each app can create or link its own private GitHub repo in App Settings. Apps without a repo stay local-only.'
-        }
+        title="Sync Between Devices"
+        aside={syncPill}
+        sub="Your apps, folders and app data stay the same on every device where you turn this on. Kept in one private GitHub repo; changes sync on their own."
       >
-        <div className={mobile ? 'flex flex-col gap-g-sm' : 'flex flex-wrap items-center justify-between gap-g-md'}>
-          <span className="font-mono text-mono-xs text-on-surface-variant flex items-center gap-g-xs">
-            {busy && <Spinner size={14} />}
-            {synced.length} synced {synced.length === 1 ? 'app' : 'apps'} • {local} local-only • Last sync: {timeAgo(last)}
-          </span>
-          <div className={mobile ? 'grid grid-cols-2 gap-g-sm' : 'flex gap-g-sm'}>
-            <Button size={size} icon="cloud_download" onClick={() => pullAll()} disabled={!synced.length || busy}>
-              {mobile ? 'Pull All' : 'Pull All Synced'}
-            </Button>
-            <Button size={size} icon="cloud_upload" variant={pending ? 'warn' : 'secondary'} onClick={() => pushAll()} disabled={!synced.length || busy}>
-              {mobile ? `Push All${pending ? ` (${pending})` : ''}` : 'Push All Synced'}
+        {s.cloud ? (
+          <>
+            <div className={mobile ? 'flex flex-col gap-g-sm' : 'flex flex-wrap items-center justify-between gap-g-md'}>
+              <span className="font-mono text-mono-xs text-on-surface-variant">
+                <a className="text-on-surface hover:underline" href={repoUrl(s.cloud.repo)} target="_blank" rel="noreferrer">
+                  {s.cloud.repo.owner}/{s.cloud.repo.repo}
+                </a>{' '}
+                • {synced.length} {synced.length === 1 ? 'app' : 'apps'} with data • {local} device-only • Last sync: {timeAgo(s.cloud.lastAt)}
+              </span>
+              <div className={mobile ? 'grid grid-cols-2 gap-g-sm' : 'flex gap-g-sm'}>
+                <SyncButton size={size} full={mobile} label="Sync Now" />
+                <Button
+                  size={size}
+                  variant="ghost"
+                  icon="cloud_off"
+                  onClick={() => confirm('Stop syncing this device? Everything here stays, and so does the repo on GitHub.') && disconnectSync()}
+                >
+                  Turn Off
+                </Button>
+              </div>
+            </div>
+            {live.cloud?.error && !live.cloud.syncing && <p className="text-body-sm text-error">{live.cloud.error}</p>}
+          </>
+        ) : (
+          <div className={mobile ? 'flex flex-col gap-g-sm' : 'flex flex-wrap items-center justify-between gap-g-md'}>
+            <span className="text-body-sm text-on-surface-variant">
+              {s.tokenLogin
+                ? `Uses the private repo ${s.tokenLogin}/nest-sync (created if missing). On a second device, turn it on with the same GitHub account.`
+                : 'Add and verify a GitHub token below first.'}
+            </span>
+            <Button size={size} full={mobile} variant="primary" icon="cloud_sync" onClick={connect} disabled={!s.tokenLogin || connecting}>
+              {connecting && <Spinner />} Turn On Sync
             </Button>
           </div>
-        </div>
+        )}
       </Card>
 
       <Card
         mobile={mobile}
         title={mobile ? 'GitHub Token' : 'GitHub Personal Access Token'}
         aside={tokenPill}
-        sub={mobile ? undefined : 'Used to import private app repositories, check releases, and sync your Data Cloud repo.'}
+        sub={mobile ? undefined : 'Used to import private app repositories, check releases, and sync between devices.'}
       >
         <div className={mobile ? 'flex flex-col gap-g-sm' : 'flex gap-g-sm'}>
           <div className="relative flex-1">

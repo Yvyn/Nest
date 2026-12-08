@@ -3,6 +3,7 @@ import { checkAllUpdates, refreshPending, syncedApps } from './lib/actions'
 import { registerServiceWorker } from './lib/platform'
 import { closeTab, getState, openWebTab } from './lib/store'
 import { checkSelfUpdate } from './lib/selfUpdate'
+import { scheduleSync, startSync } from './lib/sync'
 import { Desktop } from './components/Desktop'
 import { Mobile } from './components/Mobile'
 import { Icon, Toast } from './components/ui'
@@ -46,10 +47,11 @@ export function App() {
     const onMsg = (e: MessageEvent) => {
       if (e.origin !== location.origin) return
       const d = e.data as { nest?: string; id?: string }
-      if (d?.nest === 'data-changed' && d.id && getState().apps[d.id]) refreshPending(d.id)
+      if (d?.nest === 'data-changed' && d.id && getState().apps[d.id]) refreshPending(d.id).then(() => scheduleSync(5000))
     }
     window.addEventListener('message', onMsg)
     syncedApps().forEach((a) => refreshPending(a.id))
+    startSync()
     checkAllUpdates()
     const t = setInterval(checkAllUpdates, 30 * 60_000)
     return () => {
