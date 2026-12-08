@@ -16,8 +16,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # is a new Mac app needed? Only when its shell (main process, Electron, icon…) changed since the published one
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.shell.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: shell
+        run: |
+          now=$(node -p "require('./scripts/shell-hash.cjs').shellHash()")
+          live=$(curl -fsSL "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/desktop/version.json" | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).shell" || true)
+          echo "shell now=$now published=$live"
+          if [ "$now" = "$live" ] && curl -fsI "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/desktop/NEST-arm64.zip" >/dev/null; then
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # the whole Mac app, offered as an update when its own code (not only the web part) changed
   mac:
+    needs: check
+    if: needs.check.outputs.mac == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +57,8 @@ jobs:
             release/NEST-arm64.dmg
 
   deploy:
-    needs: mac
+    needs: [check, mac]
+    if: always() && needs.check.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -57,10 +78,17 @@ jobs:
           mkdir -p dist/desktop
           (cd dist-desktop && zip -qr ../dist/desktop/nest-desktop.zip .)
           cp dist-desktop/version.json dist/desktop/version.json
-      - uses: actions/download-artifact@v4
+      - if: needs.mac.result == 'success'
+        uses: actions/download-artifact@v4
         with:
           name: mac
           path: dist/desktop
+      # shell unchanged: keep publishing the Mac app that is already live
+      - if: needs.mac.result == 'skipped'
+        run: |
+          for f in NEST-arm64.zip NEST-arm64.dmg; do
+            curl -fsSL -o "dist/desktop/$f" "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/desktop/$f"
+          done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
