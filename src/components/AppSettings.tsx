@@ -2,7 +2,7 @@ import { isDesktopApp, isIOS } from '../lib/platform'
 import { useEffect, useRef, useState } from 'react'
 import {
   checkUpdate, isSynced, normalizeUrl, previewGithub, refreshPending, reloadApp,
-  removeApp, replaceLocalFiles, updateCode, type GithubPreview,
+  removeApp, replaceLocalFiles, updateCode, updateFromBuild, type GithubPreview,
 } from '../lib/actions'
 import { repoUrl } from '../lib/github'
 import { fromFiles } from '../lib/importers'
@@ -228,6 +228,43 @@ function Editor({ app, onDone, mobile }: { app: NestApp; onDone: () => void; mob
               />
             ))}
           </div>
+          {window.nestDesktop?.pickBuild && (
+            <div className="flex flex-wrap items-center justify-between gap-g-md pt-g-md border-t border-outline-variant">
+              <span className="min-w-0 text-body-sm text-on-surface-variant">
+                {app.build ? (
+                  <>
+                    <span className="block font-mono text-mono-xs text-on-surface break-all">{app.build.dir}</span>
+                    {app.updateAvailable ? <span className="text-primary">A new build is ready</span> : 'Up to date with this folder'}
+                  </>
+                ) : (
+                  'Build this app on this computer? Choose its build folder once, and NEST will offer every new build.'
+                )}
+              </span>
+              <div className="flex gap-g-sm">
+                {app.build && (
+                  <Button size={size} variant="ghost" onClick={() => updateApp(app.id, { build: undefined, updateAvailable: undefined })} disabled={!!busy}>
+                    Unlink
+                  </Button>
+                )}
+                <Button
+                  size={size}
+                  icon="folder"
+                  disabled={!!busy}
+                  onClick={async () => {
+                    const dir = await window.nestDesktop!.pickBuild!()
+                    if (dir) updateFromBuild(app.id, dir)
+                  }}
+                >
+                  {app.build ? 'Change…' : 'Choose Build Folder…'}
+                </Button>
+                {app.build && app.updateAvailable && (
+                  <Button size={size} variant="primary" icon="upgrade" onClick={() => updateFromBuild(app.id)} disabled={!!busy}>
+                    Update
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
         </Card>
       )}
 

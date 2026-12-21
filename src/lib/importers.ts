@@ -21,7 +21,7 @@ function titleOf(files: FileMap): string | undefined {
 const cleanName = (s: string) => s.replace(/\.(html?|zip)$/i, '').replace(/[-_]+/g, ' ').trim()
 
 /** From a flat list of (path, bytes) choose the folder with index.html and re-base paths to it. */
-function rebase(entries: [string, Uint8Array][], fallbackName: string): LocalBundle {
+export function rebase(entries: [string, Uint8Array][], fallbackName: string): LocalBundle {
   entries = entries.filter(([p]) => !/(^|\/)(__MACOSX|\.DS_Store|\.git)(\/|$)/.test(p) && !p.includes('node_modules/'))
   const paths = entries.map(([p]) => p)
   const textOf = (p: string) => {

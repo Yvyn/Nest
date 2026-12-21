@@ -6,6 +6,10 @@ declare global {
       openExternal: (url: string) => void
       onFullscreen: (cb: (on: boolean) => void) => void
       pickFolder?: () => Promise<string | null>
+      /** folder a local app is updated from */
+      pickBuild?: () => Promise<string | null>
+      buildStamp?: (dir: string) => Promise<string | null>
+      readBuild?: (dir: string) => Promise<{ stamp: string; files: { path: string; bytes: Uint8Array<ArrayBuffer> }[] }>
       ensureServer?: (s: { id: string; url: string; dir: string; command: string }) => Promise<{ ok: boolean; error?: string }>
       onCloseTab?: (cb: () => void) => void
       onOpenTab?: (cb: (url: string, background?: boolean) => void) => void

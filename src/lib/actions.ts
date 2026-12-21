@@ -2,7 +2,7 @@
 import * as data from './appdata'
 import { deleteAppFiles, writeAppFiles } from './files'
 import * as gh from './github'
-import { findIcon, type LocalBundle } from './importers'
+import { findIcon, rebase, type LocalBundle } from './importers'
 import {
   addApp, getLive, getState, removeAppFromState, setLive, toast, uid, updateApp, withBusy,
 } from './store'
@@ -194,6 +194,32 @@ export async function replaceLocalFiles(appId: string, b: LocalBundle) {
   updateApp(appId, { iconData: findIcon(b.files) ?? getState().apps[appId].iconData, codeId, installedSha: codeId })
   reloadApp(appId)
   toast('Code replaced. Your data is untouched.', 'ok')
+}
+
+/** Desktop: install the newest build from the app's build folder (or from a newly chosen one). */
+export function updateFromBuild(appId: string, dir = getState().apps[appId]?.build?.dir) {
+  return withBusy(appId, 'Updating…', async () => {
+    if (!dir) return
+    const b = await window.nestDesktop!.readBuild!(dir)
+    // the folder name goes in front, as for a folder chosen by hand
+    const name = dir.split(/[\\/]/).pop() || 'app'
+    await replaceLocalFiles(appId, rebase(b.files.map((f) => [`${name}/${f.path}`, f.bytes]), name))
+    updateApp(appId, { build: { dir, stamp: b.stamp }, updateAvailable: undefined })
+  })
+}
+
+/** Desktop: flag local apps whose build folder has another build than the installed one. */
+export async function checkBuilds() {
+  const d = window.nestDesktop
+  if (!d?.buildStamp) return
+  for (const { id, build } of Object.values(getState().apps)) {
+    if (!build) continue
+    const stamp = await d.buildStamp(build.dir)
+    const now = getState().apps[id]
+    if (!stamp || now?.build !== build) continue
+    const updateAvailable = stamp === build.stamp ? undefined : 'new build'
+    if (now.updateAvailable !== updateAvailable) updateApp(id, { updateAvailable })
+  }
 }
 
 // ---------- remove ----------

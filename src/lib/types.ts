@@ -30,6 +30,8 @@ export interface NestApp {
   url?: string
   /** desktop: a local dev server NEST starts itself when the page does not answer */
   server?: { dir: string; command: string }
+  /** desktop, local apps: the build folder on this computer the app is updated from, and the build installed */
+  build?: { dir: string; stamp?: string }
   github?: GithubSource
   channel: Channel
   /** human version of installed code: tag, or branch@sha */

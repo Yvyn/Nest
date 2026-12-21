@@ -46,6 +46,7 @@ Design mockups: folders in `design/`, design system: `design/nest_design_system.
 
 - **GitHub Repository**: code URL, Fetch Repo, status, metadata (name, release, branch, privacy).
 - **App Code Updates**: Latest Release channel (stable tag) or Test Branch (`main`); buttons Update Latest Release / Update Latest Version.
+- **Build folder** (Desktop, local apps): choose the folder the app is built into once; when a new build appears there, an Update button shows in the header and in App Settings.
 - **Core rule: a code update never changes or deletes user data.**
 - **Data Sync (Private Repo)**:
   - sync toggle;

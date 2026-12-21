@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isSynced } from '../lib/actions'
+import { isSynced, updateFromBuild } from '../lib/actions'
 import { SyncButton } from './SyncButton'
 import { isMac } from '../lib/platform'
 import { SEARCH_ID } from '../lib/shortcuts'
@@ -102,6 +102,7 @@ type Insets = { edgeLeft: string; paddingLeft: string; paddingRight: string }
 
 function TabStrip({ active, insets }: { active?: Tab; insets: Insets }) {
   const s = useNest()
+  const live = useLive()
   const appId = active && 'appId' in active ? active.appId : undefined
   const app = appId ? s.apps[appId] : undefined
   const appSynced = app && isSynced(app)
@@ -132,6 +133,11 @@ function TabStrip({ active, insets }: { active?: Tab; insets: Insets }) {
       </div>
 
       <div className={`flex items-center gap-g-sm shrink-0 ${noDrag}`}>
+        {app?.build && app.updateAvailable && (
+          <Button size="sm" variant="primary" icon="upgrade" onClick={() => updateFromBuild(app.id)} disabled={!!live.busy[app.id]}>
+            Update
+          </Button>
+        )}
         {(appSynced || onSettingsPage) && <SyncButton />}
         <IconButton icon="tune" label="Settings" active={active?.type === 'global'} onClick={openSettings} />
       </div>

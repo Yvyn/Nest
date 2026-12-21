@@ -380,6 +380,61 @@ ipcMain.handle('nest:pick-folder', async (e) => {
   return r.canceled ? null : r.filePaths[0]
 })
 
+// ---------- build folders of local apps: NEST updates the app from there ----------
+// only folders the user chose in the dialog can be read
+const BUILDS_FILE = () => path.join(app.getPath('userData'), 'build-folders.json')
+const buildFolders = () => {
+  try {
+    return JSON.parse(fs.readFileSync(BUILDS_FILE(), 'utf8'))
+  } catch {
+    return []
+  }
+}
+async function listBuild(dir) {
+  if (!buildFolders().includes(dir)) throw new Error('Choose the folder again')
+  const out = []
+  const walk = async (rel) => {
+    for (const e of await fs.promises.readdir(path.join(dir, rel), { withFileTypes: true })) {
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue
+      const p = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) await walk(p)
+      else if (e.isFile()) {
+        const st = await fs.promises.stat(path.join(dir, p))
+        out.push({ path: p, size: st.size, time: st.mtimeMs })
+      }
+      if (out.length > 5000) throw new Error('Too many files. Choose the folder of the built app (e.g. dist).')
+    }
+  }
+  await walk('')
+  if (out.reduce((n, f) => n + f.size, 0) > 300 * 1024 * 1024) throw new Error('The folder is too big. Choose the folder of the built app (e.g. dist).')
+  return out.sort((a, b) => (a.path < b.path ? -1 : 1))
+}
+const stampOf = (files) => require('crypto').createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16)
+
+ipcMain.handle('nest:build-pick', async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { properties: ['openDirectory'] })
+  if (r.canceled) return null
+  const dir = r.filePaths[0]
+  fs.writeFileSync(BUILDS_FILE(), JSON.stringify([...new Set([...buildFolders(), dir])]))
+  return dir
+})
+/** Fingerprint of the build; null while there is none or it is still being written. */
+ipcMain.handle('nest:build-stamp', async (_e, dir) => {
+  try {
+    const files = await listBuild(dir)
+    if (!files.some((f) => /\.html?$/i.test(f.path)) || files.some((f) => Date.now() - f.time < 3000)) return null
+    return stampOf(files)
+  } catch {
+    return null
+  }
+})
+ipcMain.handle('nest:build-read', async (_e, dir) => {
+  const files = await listBuild(dir)
+  const read = await Promise.all(files.map(async (f) => ({ path: f.path, bytes: await fs.promises.readFile(path.join(dir, f.path)) })))
+  if (stampOf(await listBuild(dir)) !== stampOf(files)) throw new Error('The app is being built right now. Try again in a moment.')
+  return { stamp: stampOf(files), files: read }
+})
+
 ipcMain.handle('nest:ensure-server', async (_e, { id, url, dir, command }) => {
   if (await answers(url)) return { ok: true }
   if (!fs.existsSync(dir)) return { ok: false, error: `Folder not found: ${dir}` }

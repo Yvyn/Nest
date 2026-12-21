@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { checkAllUpdates, refreshPending, syncedApps } from './lib/actions'
+import { checkAllUpdates, checkBuilds, refreshPending, syncedApps } from './lib/actions'
 import { registerServiceWorker } from './lib/platform'
 import { getState, openWebTab } from './lib/store'
 import { runCommand } from './lib/shortcuts'
@@ -53,8 +53,13 @@ export function App() {
     syncedApps().forEach((a) => refreshPending(a.id))
     startSync()
     checkAllUpdates()
+    checkBuilds()
     const t = setInterval(checkAllUpdates, 30 * 60_000)
+    const b = setInterval(checkBuilds, 20_000)
+    window.addEventListener('focus', checkBuilds)
     return () => {
+      clearInterval(b)
+      window.removeEventListener('focus', checkBuilds)
       window.removeEventListener('message', onMsg)
       clearInterval(t)
     }
