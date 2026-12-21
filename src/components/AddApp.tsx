@@ -4,7 +4,7 @@ import { filesFromDrop, fromFiles, type LocalBundle } from '../lib/importers'
 import { isDesktopApp, isIOS } from '../lib/platform'
 import { closeTab, openApp, toast } from '../lib/store'
 import { blocksEmbedding, launch } from './AppFrames'
-import { Button, Card, Icon, Label, PageTitle, Pill, Spinner, Tag, inputCls } from './ui'
+import { Button, Card, Icon, Label, PageTitle, Pill, Segmented, Spinner, Tag, inputCls } from './ui'
 
 type Source = 'github' | 'local' | 'web'
 
@@ -83,26 +83,7 @@ export function AddApp({ tabKey, mobile }: { tabKey: string; mobile: boolean }) 
         />
       )}
 
-      <div
-        role="tablist"
-        className={`p-g-xs rounded-md border border-outline-variant bg-surface-low ${mobile ? 'grid grid-cols-3 gap-g-xs' : 'inline-flex self-start gap-g-xs'}`}
-      >
-        {tabs.map(([id, icon, label]) => (
-          <button
-            key={id}
-            role="tab"
-            type="button"
-            aria-selected={source === id}
-            onClick={() => (setSource(id), setError(null))}
-            className={`flex items-center justify-center gap-g-xs rounded transition-colors ${mobile ? 'min-h-[40px] px-g-xs text-label-lg' : 'px-g-md h-9 text-label-md'} ${
-              source === id ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            <Icon name={icon} size={16} />
-            <span className="truncate">{label}</span>
-          </button>
-        ))}
-      </div>
+      <Segmented mobile={mobile} value={source} onChange={(v) => (setSource(v), setError(null))} options={tabs} />
 
       {source === 'github' && (
         <Card title="Repository URL" aside={status} mobile={mobile}>

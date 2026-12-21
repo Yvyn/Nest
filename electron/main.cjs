@@ -1,6 +1,6 @@
 // NEST desktop: serves the built web app on a fixed local port (so the service worker
 // and app data keep the same origin between launches) and opens it in a window.
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, webContents } = require('electron')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
@@ -255,6 +255,7 @@ function saveBounds(win) {
   } catch {}
 }
 
+let mainWin = null
 function createWindow(url) {
   const saved = loadBounds()
   const win = new BrowserWindow({
@@ -279,6 +280,8 @@ function createWindow(url) {
     if (!saved || saved.maximized) win.maximize()
     win.show()
   })
+  mainWin = win
+  win.on('closed', () => (mainWin = null))
   win.on('close', () => saveBounds(win))
   // macOS hides the window buttons in full screen; the page moves its header into their space
   win.on('enter-full-screen', () => win.webContents.send('nest:fullscreen', true))
@@ -295,7 +298,7 @@ function openWindow(host, { url, disposition }) {
     return { action: 'deny' }
   }
   if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: POPUP }
-  host.send('nest:open-tab', url)
+  host.send('nest:open-tab', url, disposition === 'background-tab') // Cmd+click: stay on the current tab
   return { action: 'deny' }
 }
 
@@ -334,6 +337,27 @@ app.on('web-contents-created', (_e, contents) => {
     prefs.nodeIntegration = false
     prefs.contextIsolation = true
   })
+})
+
+// a web app's icon, loaded with that page's own cookies; vector icons first, then the largest file
+ipcMain.handle('nest:fetch-icon', async (_e, id, urls) => {
+  const page = webContents.fromId(id)
+  if (!page || page.getType() !== 'webview') return null
+  let best = null
+  for (const url of urls.slice(0, 6)) {
+    if (/^data:image\//.test(url) && url.length < 200 * 1024) return url
+    if (!/^https?:\/\//.test(url)) continue
+    try {
+      const res = await page.session.fetch(url, { signal: AbortSignal.timeout(10_000) })
+      const type = (res.headers.get('content-type') || '').split(';')[0].trim()
+      if (!res.ok || !type.startsWith('image/')) continue
+      const bytes = Buffer.from(await res.arrayBuffer())
+      if (!bytes.length || bytes.length > 150 * 1024) continue
+      const icon = { size: type === 'image/svg+xml' ? Infinity : bytes.length, data: `data:${type};base64,${bytes.toString('base64')}` }
+      if (!best || icon.size > best.size) best = icon
+    } catch {}
+  }
+  return best?.data ?? null
 })
 
 ipcMain.on('nest:open-external', (_e, url) => {
@@ -388,22 +412,77 @@ app.on('will-quit', () => {
   }
 })
 
-// standard menus, but Cmd+W closes the current NEST tab instead of the whole window
-function setMenu() {
-  const closeTab = {
-    label: 'Close Tab',
-    accelerator: 'CmdOrCtrl+W',
-    click: () => BrowserWindow.getAllWindows()[0]?.webContents.send('nest:close-tab'),
+// Browser shortcuts. They are menu items, so they work while a page has the focus too;
+// NEST's page carries them out (src/lib/shortcuts.ts).
+function command(cmd, focusNest) {
+  const win = BrowserWindow.getFocusedWindow()
+  // a sign-in popup is in front: act on it, not on the tabs behind it
+  if (win && mainWin && win !== mainWin) {
+    if (cmd === 'close-tab') win.close()
+    else if (cmd === 'reload') win.webContents.reload()
+    return
   }
+  if (!mainWin) return
+  if (focusNest) mainWin.webContents.focus() // the cursor goes to NEST's own field, out of the page
+  mainWin.webContents.send('nest:command', cmd)
+}
+function setMenu() {
   const mac = process.platform === 'darwin'
+  const sep = { type: 'separator' }
+  const item = (label, accelerator, cmd, focusNest) => ({ label, accelerator, click: () => command(cmd, focusNest) })
+  // second key for the same action, not shown in the menu
+  const alias = (accelerator, cmd) => ({ ...item(cmd, accelerator, cmd), visible: false })
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(mac ? [{ role: 'appMenu' }] : []),
-      { label: 'File', submenu: [closeTab, ...(mac ? [] : [{ role: 'quit' }])] },
+      {
+        label: 'File',
+        submenu: [
+          item('New Tab', 'CmdOrCtrl+T', 'new-tab', true),
+          item('Search or Open Link', 'CmdOrCtrl+L', 'search', true),
+          item('Reopen Closed Tab', 'CmdOrCtrl+Shift+T', 'reopen-tab'),
+          item('Close Tab', 'CmdOrCtrl+W', 'close-tab'),
+          sep,
+          item('Settings', 'CmdOrCtrl+,', 'settings'),
+          ...(mac ? [] : [{ role: 'quit' }]),
+        ],
+      },
       { role: 'editMenu' },
-      { role: 'viewMenu' },
+      {
+        label: 'View',
+        submenu: [
+          item('Find in Page', 'CmdOrCtrl+F', 'find', true),
+          sep,
+          item('Reload Page', 'CmdOrCtrl+R', 'reload'),
+          item('Reload Page Without Cache', 'CmdOrCtrl+Shift+R', 'hard-reload'),
+          { label: 'Reload NEST', click: () => mainWin?.webContents.reload() },
+          { role: 'toggleDevTools' },
+          sep,
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          sep,
+          { role: 'togglefullscreen' },
+        ],
+      },
+      {
+        label: 'Tabs',
+        submenu: [
+          item('Back', mac ? 'Cmd+[' : 'Alt+Left', 'back'),
+          item('Forward', mac ? 'Cmd+]' : 'Alt+Right', 'forward'),
+          item('Home', mac ? 'Cmd+Shift+H' : 'Alt+Home', 'home'),
+          sep,
+          item('Next Tab', 'Ctrl+Tab', 'next-tab'),
+          item('Previous Tab', 'Ctrl+Shift+Tab', 'prev-tab'),
+          ...(mac
+            ? [alias('Cmd+Shift+]', 'next-tab'), alias('Cmd+Shift+[', 'prev-tab'), alias('Cmd+Alt+Right', 'next-tab'), alias('Cmd+Alt+Left', 'prev-tab')]
+            : [alias('Ctrl+PageDown', 'next-tab'), alias('Ctrl+PageUp', 'prev-tab')]),
+          // 1–8: that tab, 9: the last one
+          ...Array.from({ length: 9 }, (_, i) => alias(`CmdOrCtrl+${i + 1}`, `tab-${i + 1}`)),
+        ],
+      },
       // no 'close' item here: its Cmd+W would win over Close Tab
-      { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [{ type: 'separator' }, { role: 'front' }] : [])] },
+      { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(mac ? [sep, { role: 'front' }] : [])] },
     ]),
   )
 }

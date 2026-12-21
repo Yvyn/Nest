@@ -6,19 +6,19 @@ import {
 } from '../lib/actions'
 import { repoUrl } from '../lib/github'
 import { fromFiles } from '../lib/importers'
-import { closeTab, folderOf, getState, moveApp, openTab, toast, updateApp, useLive, useNest, withBusy } from '../lib/store'
+import { folderOf, getState, moveApp, openSettings, toast, updateApp, useLive, useNest, withBusy } from '../lib/store'
 import { SyncButton } from './SyncButton'
 import type { Channel, NestApp } from '../lib/types'
 import { AppGlyph, Button, Card, Dot, Label, PageTitle, Pill, Spinner, Tag, Toggle, inputCls, timeAgo } from './ui'
 
-export function AppSettings({ tabKey, appId, mobile }: { tabKey: string; appId: string; mobile: boolean }) {
+export function AppSettings({ appId, mobile, onDone }: { appId: string; mobile: boolean; onDone: () => void }) {
   const s = useNest()
   const app = s.apps[appId]
   if (!app) return <p className="text-on-surface-variant">This app was removed.</p>
-  return <Editor key={appId} app={app} tabKey={tabKey} mobile={mobile} />
+  return <Editor key={appId} app={app} onDone={onDone} mobile={mobile} />
 }
 
-function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile: boolean }) {
+function Editor({ app, onDone, mobile }: { app: NestApp; onDone: () => void; mobile: boolean }) {
   const s = useNest()
   const live = useLive()
   const busy = live.busy[app.id]
@@ -70,7 +70,10 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
       } catch (e) {
         return toast(e instanceof Error ? e.message : String(e), 'error')
       }
-      if (patch.url !== app.url) reloadApp(app.id)
+      if (patch.url !== app.url) {
+        patch.iconData = undefined // taken again from the new page
+        reloadApp(app.id)
+      }
       patch.server = serverDir.trim() && serverCmd.trim() ? { dir: serverDir.trim(), command: serverCmd.trim() } : undefined
     }
     updateApp(app.id, patch)
@@ -87,7 +90,7 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
       checkUpdate(app.id).catch(() => {})
     }
     toast('Settings saved', 'ok')
-    closeTab(tabKey)
+    onDone()
   }
 
   const remove = async () => {
@@ -260,7 +263,7 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
               {isSynced(app) && <SyncButton size={size} label="Sync Now" />}
             </div>
           ) : (
-            <Button size={size} full={mobile} icon="settings" onClick={() => openTab({ type: 'global' })}>
+            <Button size={size} full={mobile} icon="settings" onClick={() => openSettings()}>
               Open Global Settings
             </Button>
           )}
@@ -316,7 +319,7 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
       {mobile ? (
         <div className="flex flex-col gap-g-sm pb-g-lg">
           <div className="grid grid-cols-2 gap-g-sm">
-            <Button size="lg" onClick={() => closeTab(tabKey)}>
+            <Button size="lg" onClick={onDone}>
               Cancel
             </Button>
             <Button size="lg" variant="primary" icon="check" onClick={save} disabled={!!busy}>
@@ -333,7 +336,7 @@ function Editor({ app, tabKey, mobile }: { app: NestApp; tabKey: string; mobile:
             Remove App
           </Button>
           <div className="flex gap-g-sm">
-            <Button onClick={() => closeTab(tabKey)}>Cancel</Button>
+            <Button onClick={onDone}>Cancel</Button>
             <Button variant="primary" icon="check" onClick={save} disabled={!!busy}>
               Save Settings
             </Button>

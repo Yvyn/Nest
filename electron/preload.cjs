@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('nestDesktop', {
   installUpdate: () => ipcRenderer.invoke('nest:update-install'),
   pickFolder: () => ipcRenderer.invoke('nest:pick-folder'),
   ensureServer: (s) => ipcRenderer.invoke('nest:ensure-server', s),
-  onCloseTab: (cb) => ipcRenderer.on('nest:close-tab', () => cb()),
-  onOpenTab: (cb) => ipcRenderer.on('nest:open-tab', (_e, url) => cb(String(url))),
+  fetchIcon: (id, urls) => ipcRenderer.invoke('nest:fetch-icon', id, urls),
+  onCommand: (cb) => ipcRenderer.on('nest:command', (_e, cmd) => cb(String(cmd))),
+  onOpenTab: (cb) => ipcRenderer.on('nest:open-tab', (_e, url, background) => cb(String(url), !!background)),
 })

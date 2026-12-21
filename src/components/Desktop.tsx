@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { isSynced } from '../lib/actions'
 import { SyncButton } from './SyncButton'
 import { isMac } from '../lib/platform'
-import { activate, closeTab, goHome, newTab, openTab, useLive, useNest } from '../lib/store'
+import { SEARCH_ID } from '../lib/shortcuts'
+import { activate, closeTab, goHome, newTab, openSettings, openTab, useLive, useNest } from '../lib/store'
 import type { Tab } from '../lib/types'
 import { AddApp } from './AddApp'
-import { AppFrames, launch, navigate } from './AppFrames'
+import { AppFrames, navigate, openTyped } from './AppFrames'
 import { AppSettings } from './AppSettings'
-import { GlobalSettings } from './GlobalSettings'
 import { Launcher } from './Launcher'
+import { Settings } from './Settings'
 import { Button, Dot, Icon, IconButton, Logo, Spinner } from './ui'
 
 const noDrag = '[-webkit-app-region:no-drag]'
@@ -91,8 +92,8 @@ export function Desktop({ query, setQuery }: { query: string; setQuery: (q: stri
 
 export function TabPage({ tab, mobile }: { tab: Tab; mobile: boolean }) {
   if (tab.type === 'add') return <AddApp tabKey={tab.key} mobile={mobile} />
-  if (tab.type === 'appSettings') return <AppSettings tabKey={tab.key} appId={tab.appId} mobile={mobile} />
-  if (tab.type === 'global') return <GlobalSettings mobile={mobile} />
+  if (tab.type === 'appSettings') return <AppSettings appId={tab.appId} mobile={mobile} onDone={() => closeTab(tab.key)} />
+  if (tab.type === 'global') return <Settings mobile={mobile} />
   return null
 }
 
@@ -132,11 +133,7 @@ function TabStrip({ active, insets }: { active?: Tab; insets: Insets }) {
 
       <div className={`flex items-center gap-g-sm shrink-0 ${noDrag}`}>
         {(appSynced || onSettingsPage) && <SyncButton />}
-        {app ? (
-          <IconButton icon="tune" label="App Settings" active={active?.type === 'appSettings'} onClick={() => openTab({ type: 'appSettings', appId: app.id })} />
-        ) : (
-          <IconButton icon="tune" label="Global Settings" active={active?.type === 'global'} onClick={() => openTab({ type: 'global' })} />
-        )}
+        <IconButton icon="tune" label="Settings" active={active?.type === 'global'} onClick={openSettings} />
       </div>
     </div>
   )
@@ -162,7 +159,7 @@ function TabChip({ tab, active }: { tab: Tab; active: boolean }) {
     tab.type === 'add' ? 'Add App' :
     tab.type === 'home' ? 'New Tab' :
     tab.type === 'web' ? tab.title || hostOf(tab.url) :
-    'Global Settings'
+    'Settings'
   const icon = tab.type === 'app' ? app?.symbol : tab.type === 'add' ? 'add_box' : tab.type === 'home' ? 'home' : tab.type === 'web' ? 'public' : 'tune'
   return (
     <div
@@ -178,10 +175,10 @@ function TabChip({ tab, active }: { tab: Tab; active: boolean }) {
     >
       {busy ? (
         <Spinner size={16} />
-      ) : tab.type === 'app' && app?.kind === 'web' && app.version ? (
-        <Dot tone="ok" />
       ) : tab.type === 'app' && app?.iconData ? (
         <img src={app.iconData} alt="" className="w-4 h-4 object-contain" />
+      ) : tab.type === 'app' && app?.kind === 'web' && app.version ? (
+        <Dot tone="ok" />
       ) : (
         <Icon name={icon ?? 'apps'} size={16} />
       )}
@@ -207,8 +204,6 @@ function TabChip({ tab, active }: { tab: Tab; active: boolean }) {
 function CommandBar({
   query, setQuery, inputRef, insets,
 }: { query: string; setQuery: (q: string) => void; inputRef: React.RefObject<HTMLInputElement | null>; insets: Insets }) {
-  const s = useNest()
-
   return (
     <div
       className="py-g-md flex items-center justify-between gap-g-lg"
@@ -225,21 +220,17 @@ function CommandBar({
         role="search"
         onSubmit={(e) => {
           e.preventDefault()
-          const q = query.trim().toLowerCase()
-          const a = q && Object.values(s.apps).find((x) => x.name.toLowerCase().includes(q))
-          if (a) {
-            launch(a.id)
-            setQuery('')
-          }
+          if (openTyped(query)) setQuery('')
         }}
         className={`relative flex items-center flex-1 max-w-md rounded border border-outline-variant bg-surface-low focus-within:border-primary transition-colors ${noDrag}`}
       >
         <Icon name="search" className="text-on-surface-variant pl-g-md box-content" />
         <input
           ref={inputRef}
+          id={SEARCH_ID}
           type="search"
           aria-label="Search apps"
-          placeholder="Search apps..."
+          placeholder="Search apps or enter a link..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Escape' && setQuery('')}

@@ -18,7 +18,7 @@ Design mockups: folders in `design/`, design system: `design/nest_design_system.
 
 - iOS-style grid of apps and folders: group apps into folders, open/close a folder right in the grid, launch in one click.
 - App card: name, icon, status/version indicator.
-- Instant search by name (Desktop: ⌘K shortcut).
+- Instant search by name (Desktop: ⌘K shortcut). A link typed there opens as a page: in a new tab on Desktop, in the browser elsewhere.
 - Desktop header: NEST logo, search, Global Settings, Add App.
 - Mobile header: logo, Add; bottom bar: Home, Tabs (with a counter), Settings, Sync (an action sheet with Pull / Push, to avoid accidental taps).
 - Each app runs in an isolated container (tab) without leaving NEST.
@@ -26,14 +26,16 @@ Design mockups: folders in `design/`, design system: `design/nest_design_system.
 ## 2. Tabs (Open Apps)
 
 - Several apps can be open at once as tabs.
-- Desktop: Back / Forward / Reload / Home, horizontal tabs with a close button; on the right: Pull, Push (with a counter of unsaved changes), App Settings. The rest of the screen is the isolated container (iframe/webview) of the active app.
+- Links from an app to other sites open in a new tab (⌘-click: in the background).
+- Desktop app: browser shortcuts — ⌘T, ⌘W, ⇧⌘T, ⌘L, ⌘R, ⌘F, ⌘[ / ⌘], ⌃Tab, ⌘1–9, ⇧⌘H, ⌘,.
+- Desktop: Back / Forward / Reload / Home, horizontal tabs with a close button; on the right: Pull, Push (with a counter of unsaved changes), Settings. The rest of the screen is the isolated container (iframe/webview) of the active app.
 - Mobile: compact header of the current app + a switcher button; a separate Open Tabs Overview screen (cards/list, like Safari) to switch to or close tabs.
 
 ## 3. Add App (one step)
 
 - **GitHub URL** + Fetch: checks access (with the global token for private repos), automatically reads the name, privacy, latest release tag (or `main` if there are no releases) and the web project type. Shows a card of the found project.
 - **Local File / Folder**: drag and drop, or pick an `.html`, `.htm`, `.zip` file or a folder.
-- **Web Page**: any website link (including `http://localhost:…`).
+- **Web Page**: any website link (including `http://localhost:…`). Its icon is taken from the page when it is opened in the Desktop app.
   - Desktop (Electron): any site opens; account logins are stored separately for each such app.
   - iPhone PWA: sites that forbid embedding (Google, GitHub, banks, etc.) open in Safari; the rest open inside NEST.
   - Web Pages have no code updates and no Data Sync (their data lives on the site itself).
@@ -53,7 +55,9 @@ Design mockups: folders in `design/`, design system: `design/nest_design_system.
   - Pull Data and Push buttons (with a counter of unsent changes).
 - Remove App, Cancel, Save Settings.
 
-## 5. Global Settings
+## 5. Settings
+
+- The Settings button always opens **General**; the **Apps** section lists all apps and opens the settings of each.
 
 - **GitHub Personal Access Token**: a single masked field, Verify Token, status indicator. The token is needed for: private code repos, checking releases/commits, creating data repos, Pull/Push.
 - **App Data Sync**: a summary (how many apps sync, how many are local, how many changes are waiting to be sent) and bulk Pull All Synced / Push All Synced, only for apps with a linked repo.

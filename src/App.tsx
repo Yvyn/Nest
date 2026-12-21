@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { checkAllUpdates, refreshPending, syncedApps } from './lib/actions'
 import { registerServiceWorker } from './lib/platform'
-import { closeTab, getState, openWebTab } from './lib/store'
+import { getState, openWebTab } from './lib/store'
+import { runCommand } from './lib/shortcuts'
 import { checkSelfUpdate, watchWebUpdates } from './lib/selfUpdate'
 import { scheduleSync, startSync } from './lib/sync'
 import { Desktop } from './components/Desktop'
@@ -30,11 +31,9 @@ export function App() {
     registerServiceWorker().then((ok) => setReady(ok ? 'ok' : 'no-sw'))
     // desktop: links an app opens "in a new tab" arrive here
     window.nestDesktop?.onOpenTab?.(openWebTab)
-    // desktop: Cmd+W closes the open tab (on the home screen it does nothing)
-    window.nestDesktop?.onCloseTab?.(() => {
-      const key = getState().active
-      if (key) closeTab(key)
-    })
+    // desktop: keyboard shortcuts (onCloseTab: the only one older versions of the Mac app have)
+    window.nestDesktop?.onCommand?.(runCommand)
+    window.nestDesktop?.onCloseTab?.(() => runCommand('close-tab'))
     // desktop app: offer a newer NEST (installed only when the user clicks Update)
     checkSelfUpdate()
     watchWebUpdates(() => getState().tabs.some((t) => t.type === 'app' || t.type === 'web'))

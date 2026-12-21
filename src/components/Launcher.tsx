@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isDesktopApp, isIOS, isStandalone } from '../lib/platform'
+import { asUrl, isDesktopApp, isIOS, isStandalone } from '../lib/platform'
 import { dropOn, folderOf, getState, moveApp, openTab, renameFolder, useLive, useNest } from '../lib/store'
 import type { Folder, NestApp } from '../lib/types'
 import { launch } from './AppFrames'
@@ -65,7 +65,7 @@ export function Launcher({ mobile, query }: { mobile: boolean; query: string }) 
         {total === 0 ? (
           <Empty />
         ) : items.length === 0 ? (
-          <p className="text-body-md text-on-surface-variant py-g-xl text-center">Nothing matches “{query}”.</p>
+          <p className="text-body-md text-on-surface-variant py-g-xl text-center">{asUrl(query) ? <>Press Enter to open {query.trim()}</> : <>Nothing matches “{query}”.</>}</p>
         ) : (
           <div className={`grid ${mobile ? 'grid-cols-3 gap-x-g-sm gap-y-g-lg' : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-g-xl'}`}>
             {items.map((id) =>

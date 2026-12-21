@@ -1,6 +1,7 @@
 /* NEST app shim — runs first inside every installed app (<base>/run/<appId>/).
  * Gives each app its own localStorage / sessionStorage / IndexedDB namespace,
  * so apps don't see each other's data or NEST's, and tells NEST when data changes.
+ * Links to other sites open in a new tab, so they don't replace the app.
  * Keep the prefixes in sync with src/lib/appdata.ts.
  */
 ;(function () {
@@ -18,6 +19,16 @@
       try { parent.postMessage({ nest: 'data-changed', id: id }, location.origin) } catch (e) {}
     }, 300)
   }
+
+  // most sites refuse to be shown in the app's frame; the app may still handle the click itself
+  window.addEventListener('click', function (e) {
+    if (e.defaultPrevented) return
+    var a = e.composedPath().find(function (n) { return n.tagName === 'A' && n.href })
+    if (!a || a.hasAttribute('download') || !/^https?:$/.test(a.protocol) || a.origin === location.origin) return
+    if (a.target && !/^_(self|top|parent)$/i.test(a.target)) return
+    a.target = '_blank'
+    a.relList.add('noopener')
+  })
 
   function wrapStorage(real, prefix, notify) {
     function keys() {

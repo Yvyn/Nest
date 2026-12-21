@@ -1,9 +1,9 @@
 import { createElement, useEffect, useRef, useState } from 'react'
 import { refreshPending } from '../lib/actions'
-import { isDesktopApp, openExternal } from '../lib/platform'
-import { getState, openApp, setTabTitle, useLive, useNest } from '../lib/store'
+import { asUrl, isDesktopApp, openExternal } from '../lib/platform'
+import { getState, openApp, openWebTab, setLive, setTabTitle, updateApp, useLive, useNest } from '../lib/store'
 import type { NestApp, Tab } from '../lib/types'
-import { Button, Icon } from './ui'
+import { Button, Icon, IconButton } from './ui'
 
 /** Sites known to refuse being shown inside another page. In the browser/PWA they open outside NEST. */
 const NO_EMBED = /(^|\.)(google\.[a-z.]+|youtube\.com|github\.com|gitlab\.com|x\.com|twitter\.com|facebook\.com|instagram\.com|linkedin\.com|amazon\.[a-z.]+|chatgpt\.com|openai\.com|claude\.ai|anthropic\.com|notion\.so|slack\.com|discord\.com|figma\.com|apple\.com|icloud\.com|microsoft\.com|live\.com|office\.com|paypal\.com|reddit\.com|stackoverflow\.com|monobank\.ua|privatbank\.ua|wikipedia\.org)$/i
@@ -11,6 +11,19 @@ const NO_EMBED = /(^|\.)(google\.[a-z.]+|youtube\.com|github\.com|gitlab\.com|x\
 export function blocksEmbedding(app: NestApp) {
   if (app.kind !== 'web' || !app.url || isDesktopApp) return false
   return NO_EMBED.test(new URL(app.url).hostname)
+}
+
+/** Open the best match for what was typed: a link in a new tab, or an app by name. False: nothing found. */
+export function openTyped(text: string): boolean {
+  const q = text.trim().toLowerCase()
+  if (!q) return false
+  const url = asUrl(text)
+  const app = Object.values(getState().apps).find((a) => a.name.toLowerCase().includes(q))
+  if (app) launch(app.id)
+  // in a browser / on the phone most sites refuse to be shown inside NEST
+  else if (url) isDesktopApp ? openWebTab(url) : openExternal(url)
+  else return false
+  return true
 }
 
 /** Open an app: inside NEST, or outside when a web page can't be embedded here. */
@@ -23,12 +36,14 @@ export function launch(appId: string) {
 
 // ---------- navigation of the frames ----------
 type WebviewEl = HTMLElement & {
-  goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean; loadURL(u: string): void
+  goBack(): void; goForward(): void; reload(): void; reloadIgnoringCache(): void; canGoBack(): boolean; canGoForward(): boolean; loadURL(u: string): void
+  findInPage(text: string, o?: { forward?: boolean; findNext?: boolean }): number; stopFindInPage(action: 'keepSelection' | 'clearSelection'): void
+  getURL(): string; getWebContentsId(): number
 }
 const frames = new Map<string, HTMLIFrameElement | WebviewEl>()
 
 /** id is the tab's key */
-export function navigate(tabKey: string, action: 'back' | 'forward' | 'reload') {
+export function navigate(tabKey: string, action: 'back' | 'forward' | 'reload' | 'hard-reload') {
   const el = frames.get(tabKey)
   if (!el) return
   if (el instanceof HTMLIFrameElement) {
@@ -39,13 +54,74 @@ export function navigate(tabKey: string, action: 'back' | 'forward' | 'reload') 
       else w.location.reload()
     } catch {
       // cross-origin page: only reload is possible
-      if (action === 'reload') el.src = el.src
+      if (action === 'reload' || action === 'hard-reload') el.src = el.src
     }
   } else {
     if (action === 'back') el.goBack()
     else if (action === 'forward') el.goForward()
+    else if (action === 'hard-reload') el.reloadIgnoringCache()
     else el.reload()
   }
+}
+
+/** Give the keyboard to the page of a tab. */
+export const focusFrame = (tabKey: string) => frames.get(tabKey)?.focus()
+
+type FindWindow = Window & { find(text: string, matchCase: boolean, backwards: boolean, wrap: boolean): boolean }
+/** first: a new text, searched from the top of the page */
+function findIn(tabKey: string, text: string, { first = false, back = false } = {}) {
+  const el = frames.get(tabKey)
+  if (!el) return
+  if (el instanceof HTMLIFrameElement) {
+    const w = el.contentWindow as FindWindow
+    if (first) w.getSelection()?.removeAllRanges()
+    if (text) w.find(text, false, back, true)
+  } else if (text) el.findInPage(text, { forward: !back, findNext: first })
+  else el.stopFindInPage('clearSelection')
+}
+
+/** Desktop: Cmd+F. Enter: next match, Shift+Enter: previous, Esc: close. */
+function FindBar({ tabKey, asked }: { tabKey: string; asked: number }) {
+  const [text, setText] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    input.current?.focus()
+    input.current?.select()
+  }, [asked])
+  // closed with Esc or by switching to another tab
+  useEffect(
+    () => () => {
+      const el = frames.get(tabKey)
+      if (el && !(el instanceof HTMLIFrameElement)) el.stopFindInPage('keepSelection')
+    },
+    [tabKey],
+  )
+  const close = () => {
+    setLive((l) => ({ ...l, find: undefined }))
+    focusFrame(tabKey)
+  }
+  return (
+    <div className="absolute top-g-sm right-g-lg z-10 flex items-center gap-g-xs p-g-xs rounded border border-outline-variant bg-surface-low shadow-2xl">
+      <input
+        ref={input}
+        aria-label="Find in page"
+        placeholder="Find in page"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          findIn(tabKey, e.target.value, { first: true })
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') findIn(tabKey, text, { back: e.shiftKey })
+          if (e.key === 'Escape') close()
+        }}
+        className="w-56 bg-transparent px-g-sm text-body-md text-on-surface placeholder:text-on-surface-variant outline-none"
+      />
+      <IconButton icon="keyboard_arrow_up" label="Previous match" onClick={() => findIn(tabKey, text, { back: true })} />
+      <IconButton icon="keyboard_arrow_down" label="Next match" onClick={() => findIn(tabKey, text)} />
+      <IconButton icon="close" label="Close" onClick={close} />
+    </div>
+  )
 }
 
 /** Other sites run sandboxed without top navigation, so they can't replace NEST itself (frame-busting, target=_top links). */
@@ -56,6 +132,9 @@ export const srcFor = (app: NestApp) => (app.kind === 'web' ? app.url! : `${impo
 /** All open app tabs stay mounted (hidden when inactive) so they keep their state. */
 export function AppFrames() {
   const s = useNest()
+  const { find } = useLive()
+  // the find bar belongs to the tab it was opened in
+  useEffect(() => setLive((l) => (l.find ? { ...l, find: undefined } : l)), [s.active])
   const appTabs = s.tabs.filter((t): t is Extract<typeof t, { type: 'app' }> => t.type === 'app')
   return (
     <>
@@ -65,6 +144,7 @@ export function AppFrames() {
         return <Frame key={t.key} tabKey={t.key} app={app} visible={s.active === t.key} />
       })}
       {s.tabs.map((t) => t.type === 'web' && <WebTabFrame key={t.key} tab={t} visible={s.active === t.key} />)}
+      {find && s.active && <FindBar key={s.active} tabKey={s.active} asked={find} />}
     </>
   )
 }
@@ -152,6 +232,20 @@ function Frame({ app, tabKey, visible }: { app: NestApp; tabKey: string; visible
     const t = setTimeout(() => setHint(true), 2500)
     return () => clearTimeout(t)
   }, [app.kind, nonce])
+  // desktop: a web app without an icon takes the one its page has (not that of a sign-in page on another site)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || el instanceof HTMLIFrameElement || app.iconData || !window.nestDesktop?.fetchIcon) return
+    const host = (u: string) => new URL(u).host.replace(/^www\./, '')
+    const onIcon = async (e: Event) => {
+      if (host(el.getURL()) !== host(app.url!)) return
+      const icon = await window.nestDesktop!.fetchIcon!(el.getWebContentsId(), (e as Event & { favicons: string[] }).favicons)
+      const now = getState().apps[app.id]
+      if (icon && now && !now.iconData && now.url === app.url) updateApp(app.id, { iconData: icon })
+    }
+    el.addEventListener('page-favicon-updated', onIcon)
+    return () => el.removeEventListener('page-favicon-updated', onIcon)
+  }, [app.id, app.url, app.iconData, server.state, suspended, nonce])
   useEffect(() => {
     if (visible) refreshPending(app.id)
   }, [visible, app.id])

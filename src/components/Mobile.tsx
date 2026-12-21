@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { isSynced, syncedApps } from '../lib/actions'
+import { SEARCH_ID } from '../lib/shortcuts'
 import { syncNow } from '../lib/sync'
-import { activate, closeTab, goHome, openTab, useLive, useNest } from '../lib/store'
+import { activate, closeTab, goHome, openSettings, openTab, useLive, useNest } from '../lib/store'
 import type { Tab } from '../lib/types'
-import { AppFrames } from './AppFrames'
+import { AppFrames, openTyped } from './AppFrames'
 import { TabPage } from './Desktop'
 import { Launcher } from './Launcher'
 import { Button, Icon, Logo, Spinner, timeAgo } from './ui'
@@ -35,7 +36,7 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
   // an open app fills the screen: iPhone's own swipes go back and forward
   else if (frameId) header = <div className={`shrink-0 ${SAFE_TOP} bg-surface`} />
   else if (active?.type === 'add') header = <PageHeader title="Add App" right="Import" />
-  else if (active?.type === 'global') header = <PageHeader title="Global Settings" right="Hub & Sync" />
+  else if (active?.type === 'global') header = <PageHeader title="Settings" />
   else if (active?.type === 'appSettings') header = <PageHeader title="App Settings" right={s.apps[active.appId]?.name} />
   else
     header = (
@@ -50,17 +51,25 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
           </Button>
         </div>
         <div className="px-g-lg pb-g-md pt-g-xs">
-          <div className="flex items-center rounded border border-outline-variant bg-surface-low focus-within:border-primary">
+          <form
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (openTyped(query)) setQuery('')
+            }}
+            className="flex items-center rounded border border-outline-variant bg-surface-low focus-within:border-primary"
+          >
             <Icon name="search" size={20} className="text-on-surface-variant pl-g-md box-content" />
             <input
+              id={SEARCH_ID}
               type="search"
               aria-label="Search apps"
-              placeholder="Search apps..."
+              placeholder="Search apps or enter a link..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="w-full bg-transparent py-g-md px-g-sm text-[16px] text-on-surface placeholder:text-on-surface-variant outline-none"
             />
-          </div>
+          </form>
         </div>
       </header>
     )
@@ -93,7 +102,7 @@ export function Mobile({ query, setQuery }: { query: string; setQuery: (q: strin
             icon="tune"
             label="Settings"
             active={!showTabs && !sheet && (active?.type === 'global' || active?.type === 'appSettings')}
-            onClick={() => go(() => (app ? openTab({ type: 'appSettings', appId: app.id }) : openTab({ type: 'global' })))}
+            onClick={() => go(openSettings)}
           />
           <NavButton icon="cloud_sync" label="Sync" active={sheet} onClick={() => setSheet(!sheet)} />
         </div>

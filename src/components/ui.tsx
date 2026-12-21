@@ -105,6 +105,33 @@ export function Card({ title, aside, sub, children, mobile }: { title: ReactNode
   )
 }
 
+/** Switch between a few sections of a page: [value, icon, label]. */
+export function Segmented<T extends string>({ value, options, onChange, mobile }: { value: T; options: [T, string, string][]; onChange: (v: T) => void; mobile?: boolean }) {
+  return (
+    <div
+      role="tablist"
+      style={mobile ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
+      className={`p-g-xs rounded-md border border-outline-variant bg-surface-low gap-g-xs ${mobile ? 'grid' : 'inline-flex self-start'}`}
+    >
+      {options.map(([id, icon, label]) => (
+        <button
+          key={id}
+          role="tab"
+          type="button"
+          aria-selected={value === id}
+          onClick={() => onChange(id)}
+          className={`flex items-center justify-center gap-g-xs rounded transition-colors ${mobile ? 'min-h-[40px] px-g-xs text-label-lg' : 'px-g-md h-9 text-label-md'} ${
+            value === id ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+          }`}
+        >
+          <Icon name={icon} size={16} />
+          <span className="truncate">{label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** Desktop page title block. */
 export function PageTitle({ title, sub }: { title: string; sub: string }) {
   return (

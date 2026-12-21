@@ -25,6 +25,10 @@ export interface Live {
   busy: Record<string, string | undefined>
   reload: Record<string, number>
   suspended: Record<string, boolean>
+  /** find-in-page bar: when it was last asked for */
+  find?: number
+  /** what the settings page shows */
+  settings: { section: 'general' | 'apps'; appId?: string }
   toast?: { text: string; tone: 'ok' | 'error' | 'info'; at: number }
   /** desktop app: NEST's own version and whether a newer one is published */
   /** device sync: what it is doing now */
@@ -33,7 +37,7 @@ export interface Live {
 }
 
 let state = load()
-let live: Live = { pending: {}, busy: {}, reload: {}, suspended: {} }
+let live: Live = { pending: {}, busy: {}, reload: {}, suspended: {}, settings: { section: 'general' } }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 
@@ -184,16 +188,41 @@ export function openTab(tab: NewTab) {
     return exists ? { ...s, active: key } : { ...s, tabs: [...tabs, { ...tab, key } as Tab], active: key }
   })
 }
+export function showSettings(section: 'general' | 'apps', appId?: string) {
+  setLive((l) => ({ ...l, settings: { section, appId } }))
+}
+/** The Settings button always starts at the general settings. */
+export function openSettings() {
+  showSettings('general')
+  openTab({ type: 'global' })
+}
 export function newTab() {
   openTab({ type: 'home', key: `home:${Date.now()}` })
 }
-export function openWebTab(url: string) {
-  openTab({ type: 'web', url, key: `web:${Date.now()}` })
+/** background: open it without leaving the current tab (Cmd+click) */
+export function openWebTab(url: string, background = false) {
+  const key = `web:${uid()}`
+  if (background) setState((s) => ({ ...s, tabs: [...s.tabs, { type: 'web', url, key }] }))
+  else openTab({ type: 'web', url, key })
+}
+/** Closed apps and pages of this session, last one at the end. */
+const closed: { tab: Tab; at: number }[] = []
+/** Bring back the last closed tab at its old place; returns its key. */
+export function reopenTab(): string | undefined {
+  for (let c = closed.pop(); c; c = closed.pop()) {
+    const { tab, at } = c
+    if ('appId' in tab && !state.apps[tab.appId]) continue
+    setState((s) => ({ ...s, tabs: [...s.tabs.slice(0, at), tab, ...s.tabs.slice(at)], active: tab.key }))
+    return tab.key
+  }
 }
 export function setTabTitle(key: string, title: string) {
   setState((s) => ({ ...s, tabs: s.tabs.map((t) => (t.key === key && t.type === 'web' && t.title !== title ? { ...t, title } : t)) }))
 }
 export function closeTab(key: string) {
+  const at = state.tabs.findIndex((t) => t.key === key)
+  const tab = state.tabs[at]
+  if (tab?.type === 'app' || tab?.type === 'web') closed.push({ tab, at })
   setState((s) => {
     const i = s.tabs.findIndex((t) => t.key === key)
     const tabs = s.tabs.filter((t) => t.key !== key)
