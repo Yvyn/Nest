@@ -1,6 +1,6 @@
 // NEST desktop: serves the built web app on a fixed local port (so the service worker
 // and app data keep the same origin between launches) and opens it in a window.
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, webContents } = require('electron')
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, webContents } = require('electron')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
@@ -59,6 +59,24 @@ function pickRoot() {
   const dl = readVersion(APP_DIR())
   const bundled = readVersion(DIST)
   ROOT = dl && fs.existsSync(path.join(APP_DIR(), 'index.html')) && (!bundled || dl.built > bundled.built) ? APP_DIR() : DIST
+}
+
+// NEST's service worker opens the page from its cache first, so after an update it would show the old NEST once more.
+// Only cached files are dropped: apps and their data live elsewhere.
+const SHOWN_FILE = () => path.join(app.getPath('userData'), 'shown-version')
+async function dropOldPage() {
+  const now = readVersion(ROOT)?.built ?? ''
+  let shown = null
+  try {
+    shown = fs.readFileSync(SHOWN_FILE(), 'utf8')
+  } catch {}
+  if (now === shown) return
+  try {
+    await session.defaultSession.clearStorageData({ origin: `http://localhost:${PORT}`, storages: ['cachestorage'] })
+    fs.writeFileSync(SHOWN_FILE(), now)
+  } catch (e) {
+    console.error('Could not drop the cached page', e)
+  }
 }
 
 // fingerprint of this app's own code (written at build time); missing when run from the project
@@ -135,6 +153,7 @@ ipcMain.handle('nest:update-install', async (e) => {
   fs.rmSync(APP_DIR(), { recursive: true, force: true })
   fs.renameSync(next, APP_DIR())
   ROOT = APP_DIR()
+  await dropOldPage()
   e.sender.reloadIgnoringCache()
 })
 
@@ -555,6 +574,7 @@ else {
       pickRoot()
       await serve()
       await migrateToLocalhost()
+      await dropOldPage()
       // localhost, not 127.0.0.1: some embedded players (video clips) refuse IP-address sites
       url = `http://localhost:${PORT}/`
     }
