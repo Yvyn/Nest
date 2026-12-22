@@ -5,7 +5,7 @@ import { getState, openWebTab } from './lib/store'
 import { runCommand } from './lib/shortcuts'
 import { checkSelfUpdate, watchWebUpdates } from './lib/selfUpdate'
 import { scheduleSync, startSync } from './lib/sync'
-import { partitionOf } from './components/AppFrames'
+import { partitionFor, partitionOf } from './components/AppFrames'
 import { Desktop } from './components/Desktop'
 import { Mobile } from './components/Mobile'
 import { Icon, Toast } from './components/ui'
@@ -31,7 +31,7 @@ export function App() {
   useEffect(() => {
     registerServiceWorker().then((ok) => setReady(ok ? 'ok' : 'no-sw'))
     // desktop: links an app opens "in a new tab" arrive here
-    window.nestDesktop?.onOpenTab?.((url, background, openerId) => openWebTab(url, background, partitionOf(openerId)))
+    window.nestDesktop?.onOpenTab?.((url, background, openerId) => openWebTab(url, background, partitionOf(openerId) ?? partitionFor(url)))
     // desktop: keyboard shortcuts (onCloseTab: the only one older versions of the Mac app have)
     window.nestDesktop?.onCommand?.(runCommand)
     window.nestDesktop?.onCloseTab?.(() => runCommand('close-tab'))

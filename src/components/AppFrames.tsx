@@ -56,7 +56,7 @@ export function partitionOf(webContentsId?: number): string | undefined {
 }
 
 /** A typed link to the site of a web app opens with that app's storage (its sign-in and data). */
-function partitionFor(url: string): string | undefined {
+export function partitionFor(url: string): string | undefined {
   const origin = new URL(url).origin
   const app = Object.values(getState().apps).find((a) => a.kind === 'web' && a.url && new URL(a.url).origin === origin)
   return app && `persist:nest-${app.id}`

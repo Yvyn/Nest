@@ -29,7 +29,8 @@
     },
     "directories": {
       "output": "release"
-    }
+    },
+    "protocols": [{ "name": "Web page", "schemes": ["http", "https"] }]
   },
   "dependencies": {
     "fflate": "^0.8.3",

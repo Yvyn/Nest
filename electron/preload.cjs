@@ -14,5 +14,9 @@ contextBridge.exposeInMainWorld('nestDesktop', {
   ensureServer: (s) => ipcRenderer.invoke('nest:ensure-server', s),
   fetchIcon: (id, urls) => ipcRenderer.invoke('nest:fetch-icon', id, urls),
   onCommand: (cb) => ipcRenderer.on('nest:command', (_e, cmd) => cb(String(cmd))),
-  onOpenTab: (cb) => ipcRenderer.on('nest:open-tab', (_e, url, background, openerId) => cb(String(url), !!background, openerId)),
+  // one listener only: the page may ask twice (React dev mode), and each would open the tab again
+  onOpenTab: (cb) => {
+    ipcRenderer.removeAllListeners('nest:open-tab')
+    ipcRenderer.on('nest:open-tab', (_e, url, background, openerId) => cb(String(url), !!background, openerId))
+  },
 })

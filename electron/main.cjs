@@ -28,6 +28,13 @@ function serve() {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const url = decodeURIComponent((req.url || '/').split('?')[0])
+      // a page sent from outside (a script, another program): POST /__nest/open?url=… with the header X-Nest.
+      // The header keeps web pages out: a browser can't send it to another site without asking first.
+      if (url === '/__nest/open') {
+        if (req.method !== 'POST' || !req.headers['x-nest']) return res.writeHead(403).end()
+        const target = new URL(req.url, 'http://x').searchParams.get('url') || ''
+        return res.writeHead(openFromOutside(target) ? 204 : 400).end()
+      }
       // blank page used only by the one-time data move (it must not run NEST itself)
       if (url === MIGRATE_PATH) return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>.</title>')
       const root = ROOT
@@ -274,6 +281,28 @@ function saveBounds(win) {
   } catch {}
 }
 
+// ---------- pages sent from outside: `open -a NEST <link>`, a link given at launch, or POST /__nest/open ----------
+const waiting = [] // links that came before NEST's page was ready
+let pageReady = false
+/** Opens an http(s) link in a NEST tab; false if it is not one. */
+function openFromOutside(url) {
+  if (!/^https?:\/\//i.test(String(url))) return false
+  if (!mainWin || !pageReady) waiting.push(url)
+  else {
+    mainWin.webContents.send('nest:open-tab', url, false)
+    if (mainWin.isMinimized()) mainWin.restore()
+    mainWin.show()
+    mainWin.focus()
+  }
+  return true
+}
+const linksIn = (argv) => argv.filter((a) => /^https?:\/\//i.test(a))
+// macOS sends it before the app is ready too, so it is listened for right away
+app.on('open-url', (e, url) => {
+  e.preventDefault()
+  openFromOutside(url)
+})
+
 let mainWin = null
 function createWindow(url) {
   const saved = loadBounds()
@@ -305,6 +334,14 @@ function createWindow(url) {
   // macOS hides the window buttons in full screen; the page moves its header into their space
   win.on('enter-full-screen', () => win.webContents.send('nest:fullscreen', true))
   win.on('leave-full-screen', () => win.webContents.send('nest:fullscreen', false))
+  pageReady = false
+  // the page listens for new tabs once it has started; links that came earlier are opened then
+  win.webContents.on('did-finish-load', () => {
+    setTimeout(() => {
+      pageReady = true
+      waiting.splice(0).forEach(openFromOutside)
+    }, 800)
+  })
   win.loadURL(url)
   win.webContents.setWindowOpenHandler((d) => openWindow(win.webContents, win.webContents, d))
   win.webContents.on('did-create-window', (child, d) => adoptBlank(win.webContents, win.webContents, child, d.url))
@@ -586,10 +623,12 @@ function setMenu() {
 const single = app.requestSingleInstanceLock()
 if (!single) app.quit()
 else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, argv) => {
     const w = BrowserWindow.getAllWindows()[0]
     if (w) (w.isMinimized() && w.restore(), w.focus())
+    linksIn(argv).forEach(openFromOutside)
   })
+  linksIn(process.argv.slice(1)).forEach(openFromOutside)
   app.whenReady().then(async () => {
     let url = DEV_URL
     if (!url) {
