@@ -21,7 +21,7 @@ export function openTyped(text: string): boolean {
   const app = Object.values(getState().apps).find((a) => a.name.toLowerCase().includes(q))
   if (app) launch(app.id)
   // in a browser / on the phone most sites refuse to be shown inside NEST
-  else if (url) isDesktopApp ? openWebTab(url) : openExternal(url)
+  else if (url) isDesktopApp ? openWebTab(url, false, partitionFor(url)) : openExternal(url)
   else return false
   return true
 }
@@ -41,6 +41,26 @@ type WebviewEl = HTMLElement & {
   getURL(): string; getWebContentsId(): number
 }
 const frames = new Map<string, HTMLIFrameElement | WebviewEl>()
+
+/** Web storage of the page (webview) with this id: a page it opens in a new tab gets the same one. */
+export function partitionOf(webContentsId?: number): string | undefined {
+  if (webContentsId === undefined) return
+  for (const el of frames.values()) {
+    if (el instanceof HTMLIFrameElement) continue
+    try {
+      if (el.getWebContentsId() === webContentsId) return el.getAttribute('partition') ?? undefined
+    } catch {
+      /* not attached yet */
+    }
+  }
+}
+
+/** A typed link to the site of a web app opens with that app's storage (its sign-in and data). */
+function partitionFor(url: string): string | undefined {
+  const origin = new URL(url).origin
+  const app = Object.values(getState().apps).find((a) => a.kind === 'web' && a.url && new URL(a.url).origin === origin)
+  return app && `persist:nest-${app.id}`
+}
 
 /** id is the tab's key */
 export function navigate(tabKey: string, action: 'back' | 'forward' | 'reload' | 'hard-reload') {
@@ -168,7 +188,7 @@ function WebTabFrame({ tab, visible }: { tab: Extract<Tab, { type: 'web' }>; vis
   return (
     <div style={style} className="absolute inset-0 flex-col bg-white">
       {isDesktopApp && !own
-        ? createElement('webview', { ref, src: tab.url, partition: 'persist:nest-tabs', allowpopups: 'true', style: { flex: 1, width: '100%', height: '100%' } })
+        ? createElement('webview', { ref, src: tab.url, partition: tab.partition ?? 'persist:nest-tabs', allowpopups: 'true', style: { flex: 1, width: '100%', height: '100%' } })
         : (
           <iframe
             ref={ref as React.RefObject<HTMLIFrameElement>}

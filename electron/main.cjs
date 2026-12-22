@@ -306,24 +306,46 @@ function createWindow(url) {
   win.on('enter-full-screen', () => win.webContents.send('nest:fullscreen', true))
   win.on('leave-full-screen', () => win.webContents.send('nest:fullscreen', false))
   win.loadURL(url)
-  win.webContents.setWindowOpenHandler((d) => openWindow(win.webContents, d))
+  win.webContents.setWindowOpenHandler((d) => openWindow(win.webContents, win.webContents, d))
+  win.webContents.on('did-create-window', (child, d) => adoptBlank(win.webContents, win.webContents, child, d.url))
 }
 
 const POPUP = { webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }
-/** Links that want a new tab become a NEST tab; real popups (sign-in windows) stay popups; other schemes go to the system. */
-function openWindow(host, { url, disposition }) {
+/** Links that want a new tab become a NEST tab; real popups (sign-in windows) stay popups; other schemes go to the system.
+ *  opener: the page that asked; its id goes along so the tab gets that page's storage. */
+function openWindow(host, opener, { url, disposition }) {
+  // a page the app fills itself (window.open('about:blank') then sets its address) or builds (blob:)
+  if (url === 'about:blank' || url === '' || /^blob:/.test(url)) {
+    return { action: 'allow', overrideBrowserWindowOptions: { ...POPUP, show: /^blob:/.test(url) } }
+  }
   if (!/^https?:\/\//.test(url)) {
     shell.openExternal(url)
     return { action: 'deny' }
   }
   if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: POPUP }
-  host.send('nest:open-tab', url, disposition === 'background-tab') // Cmd+click: stay on the current tab
+  host.send('nest:open-tab', url, disposition === 'background-tab', opener.id) // Cmd+click: stay on the current tab
   return { action: 'deny' }
+}
+
+/** An empty window an app opened: once the app sends it to a web address, that page becomes a NEST tab.
+ *  If the app writes into it instead, it is shown as a window. */
+function adoptBlank(host, opener, child, url) {
+  if (url !== 'about:blank' && url !== '') return
+  const page = child.webContents
+  const show = setTimeout(() => !child.isDestroyed() && child.show(), 1500)
+  page.on('did-start-navigation', (d) => {
+    if (!d.isMainFrame || !/^https?:\/\//.test(d.url) || child.isVisible() || child.isDestroyed()) return
+    clearTimeout(show)
+    host.send('nest:open-tab', d.url, false, opener.id)
+    child.destroy()
+  })
+  child.on('closed', () => clearTimeout(show))
 }
 
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() === 'webview') {
-    contents.setWindowOpenHandler((d) => openWindow(contents.hostWebContents ?? contents, d))
+    contents.setWindowOpenHandler((d) => openWindow(contents.hostWebContents ?? contents, contents, d))
+    contents.on('did-create-window', (child, d) => adoptBlank(contents.hostWebContents ?? contents, contents, child, d.url))
   }
   // right-click menu: open links in a new NEST tab, copy/paste, inspect
   contents.on('context-menu', (_e, p) => {

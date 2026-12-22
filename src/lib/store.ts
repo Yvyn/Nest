@@ -200,10 +200,12 @@ export function newTab() {
   openTab({ type: 'home', key: `home:${Date.now()}` })
 }
 /** background: open it without leaving the current tab (Cmd+click) */
-export function openWebTab(url: string, background = false) {
+/** partition: the web storage of the app that opened the page, so it keeps that app's sign-in and data */
+export function openWebTab(url: string, background = false, partition?: string) {
   const key = `web:${uid()}`
-  if (background) setState((s) => ({ ...s, tabs: [...s.tabs, { type: 'web', url, key }] }))
-  else openTab({ type: 'web', url, key })
+  const tab = { type: 'web' as const, url, key, ...(partition ? { partition } : {}) }
+  if (background) setState((s) => ({ ...s, tabs: [...s.tabs, tab] }))
+  else openTab(tab)
 }
 /** Closed apps and pages of this session, last one at the end. */
 const closed: { tab: Tab; at: number }[] = []

@@ -69,7 +69,7 @@ export type Tab =
   /** an empty "new tab" showing the launcher; opening something from it replaces it */
   | { key: string; type: 'home' }
   /** a page an app opened in a new window/tab */
-  | { key: string; type: 'web'; url: string; title?: string }
+  | { key: string; type: 'web'; url: string; title?: string; partition?: string }
 
 export interface NestState {
   apps: Record<string, NestApp>

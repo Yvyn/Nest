@@ -12,7 +12,7 @@ declare global {
       readBuild?: (dir: string) => Promise<{ stamp: string; files: { path: string; bytes: Uint8Array<ArrayBuffer> }[] }>
       ensureServer?: (s: { id: string; url: string; dir: string; command: string }) => Promise<{ ok: boolean; error?: string }>
       onCloseTab?: (cb: () => void) => void
-      onOpenTab?: (cb: (url: string, background?: boolean) => void) => void
+      onOpenTab?: (cb: (url: string, background?: boolean, openerId?: number) => void) => void
       onCommand?: (cb: (cmd: string) => void) => void
       /** the best of a page's icons as a data: URL */
       fetchIcon?: (webContentsId: number, urls: string[]) => Promise<string | null>
